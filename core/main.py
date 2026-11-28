@@ -357,6 +357,7 @@ class Prefect(Staff):
 @dataclass
 class Teacher(Staff):
     subjects: dict[ID, Subject]
+    class_attendance: list[tuple[AttendanceEntry, Class, int]]
     
     def template(self, school):
         subject_ids: list[ID] = list(school.subjects)
@@ -369,7 +370,7 @@ class Teacher(Staff):
         
         name, id, iud, img_path, subjects_template = Staff.info_template_from_template(template)
         
-        return Teacher(id, name, iud, img_path, [], {s.id: s for subject_index in subjects_template.split() if (s := subjects[int(subject_index) - 1])})
+        return Teacher(id, name, iud, img_path, [], {s.id: s for subject_index in subjects_template.split() if (s := subjects[int(subject_index) - 1])}, [])
 
 
 class Class:

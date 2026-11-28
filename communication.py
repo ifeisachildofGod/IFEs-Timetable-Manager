@@ -277,7 +277,7 @@ class CommSetupDialog(BaseDialogWidget):
 
         self.addWidget(self.main_widget)
     
-    def closeEvent(self, event):
+    def thread_safe_close_event(self, event: QCloseEvent):
         if self.ble_devices_widget.shutdown():
             event.accept()
             return
@@ -289,6 +289,9 @@ class CommSetupDialog(BaseDialogWidget):
             except (TypeError, RuntimeError):
                 pass
             thread.finished.connect(self._close_after_discovery)
+    
+    def closeEvent(self, a0):
+        self.thread_safe_close_event(a0)
     
     def _close_after_discovery(self):
         QTimer.singleShot(0, self.close)
@@ -873,9 +876,7 @@ class BLE_DevicesWidget(DevicesWidget[BLE_Device]):
 
         self.discovery_worker = None
 
-
         self._closing = False
-
 
     def refresh_options(self):
         if self._closing:
@@ -1001,7 +1002,6 @@ class BLE_DevicesWidget(DevicesWidget[BLE_Device]):
             self.discovery_worker.cancel()
 
         return False
-
 
     def add_device(self, device: _T):
         device_widget = self.new_device_widget(device)

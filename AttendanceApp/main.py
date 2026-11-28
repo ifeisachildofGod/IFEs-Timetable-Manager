@@ -610,58 +610,18 @@ class AttendanceWidget(BaseScrollListWidget):
             else:
                 period = period or Period.str_to_period(time.ctime())
             
-            previous_check_in = next((entry.is_check_in for entry in staff.attendance if entry.period.date == period.date and entry.period.month == period.month and entry.period.year == period.year), None)
             cin, cout = attendance_time_settings.check_in_time, attendance_time_settings.check_out_time
             
             cin_interval = attendance_time_settings.check_in_border_interval_minutes
             cout_interval = attendance_time_settings.check_in_border_interval_minutes
-
-            is_check_in, is_check_out = check_states(period.time, cin, cout, cin_interval, cout_interval)
-            within_range = cin.in_minutes() - cin_interval <= period.time.in_minutes() <= cout.in_minutes() + cout_interval
             
-            send_msg = ""
+            check_state = validate_and_determine_check_state(period, cin, cout, cin_interval, cout_interval, attendance_time_settings.timeline_dates, next((entry for entry in staff.attendance if entry.period.date == period.date and entry.period.month == period.month and entry.period.year == period.year), None))
             
-            if next((True for t_d in attendance_time_settings.timeline_dates if t_d[0].in_minutes() <= period.in_minutes() <= t_d[1].in_minutes()), False):
-                if previous_check_in is not None:
-                    if previous_check_in:
-                        if is_check_in:
-                            send_msg = "Check-In"
-                            scan_failed_msg = "Cannot Check-In twice"
-                        elif is_check_out:
-                            scan_failed_msg = None
-                        elif within_range:
-                            send_msg = "Check-Out"
-                            scan_failed_msg = "Cannot Check-Out during duty hours"
-                        else:
-                            send_msg = "Check-Out"
-                            scan_failed_msg = "Check-Out time is too late"
-                    else:
-                        if is_check_in:
-                            send_msg = "Check-In"
-                            scan_failed_msg = "Cannot Check-In after Checking-Out"
-                        elif is_check_out:
-                            send_msg = "Check-Out"
-                            scan_failed_msg = "Cannot Check-Out twice"
-                        else:
-                            send_msg = "Check-Out"
-                            scan_failed_msg = "Check-Out time is too late"
-                else:
-                    if is_check_in:
-                        scan_failed_msg = None
-                    elif is_check_out:
-                        send_msg = "Check-Out"
-                        scan_failed_msg = "Cannot Check-Out without Checking-In"
-                    elif within_range:
-                        send_msg = "Check-Out"
-                        scan_failed_msg = "Cannot Check-Out without Checking-In and the Check-Out time is also too early"
-                    else:
-                        send_msg = "Check-In"
-                        scan_failed_msg = "Check-In time is too early"
-            else:
-                send_msg = "Attendance"
-                scan_failed_msg = "Attendance is not within the valid attendance window"
-            
-            if scan_failed_msg:
+            if isinstance(check_state, bool):
+                is_check_in = check_state
+            elif isinstance(check_state, tuple):
+                send_msg, scan_failed_msg = check_state
+                
                 self.comm_system.send_message(f"UNSCANNED")
                 
                 QTimer.singleShot(
@@ -672,6 +632,8 @@ class AttendanceWidget(BaseScrollListWidget):
                 QMessageBox.warning(self.parent_widget, f"{send_msg.replace("-", "")}Error", scan_failed_msg)
                 
                 return
+            else:
+                raise ValueError(f"InternalError: Check state is an invalid type ({type(check_state)})")
             
             entry = AttendanceEntry(period, staff, is_check_in)
             

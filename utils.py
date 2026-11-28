@@ -11,6 +11,50 @@ FT_MAPPING = {
     TEMPLATE_EXTENSION_TYPE: "Template Files (*.frmwk)"
 } ; REV_FT_MAPPING = {v: k for k, v in FT_MAPPING.items()}
 
+
+def _cin_or_cout(t: Time, cin: Time, cout: Time, cin_interval: int, cout_interval: int):
+    is_cin = (cin.in_minutes() - cin_interval) <= t.in_minutes() <= (cin.in_minutes() + cin_interval)
+    is_cout = (cout.in_minutes() - cout_interval) <= t.in_minutes() <= (cout.in_minutes() + cout_interval)
+    
+    return is_cin, is_cout
+
+def validate_and_determine_check_state(period: Period, cin: Time, cout: Time, cin_interval: int, cout_interval: int, timeline_dates: list[tuple[Period, Period]], previous_attendance: Optional[AttendanceEntry]):
+    previous_check_in = previous_attendance.is_check_in if previous_attendance else None
+    
+    is_check_in, is_check_out = _cin_or_cout(period.time, cin, cout, cin_interval, cout_interval)
+    within_range = cin.in_minutes() - cin_interval <= period.time.in_minutes() <= cout.in_minutes() + cout_interval
+    
+    if next((True for t_d in timeline_dates if t_d[0].in_minutes() <= period.in_minutes() <= t_d[1].in_minutes()), False):
+        if previous_check_in is not None:
+            if previous_check_in:
+                if is_check_in:
+                    return "Check-In", "Cannot Check-In twice"
+                elif is_check_out:
+                    return False
+                elif within_range:
+                    return "Check-Out", "Cannot Check-Out during duty hours"
+                else:
+                    return "Check-Out", "Check-Out time is too late"
+            else:
+                if is_check_in:
+                    return "Check-In", "Cannot Check-In after Checking-Out"
+                elif is_check_out:
+                    return "Check-Out", "Cannot Check-Out twice"
+                else:
+                    return "Check-Out", "Check-Out time is too late"
+        else:
+            if is_check_in:
+                    return True
+            elif is_check_out:
+                return "Check-Out", "Cannot Check-Out without Checking-In"
+            elif within_range:
+                return "Check-Out", "Cannot Check-Out without Checking-In and the Check-Out time is also too early"
+            else:
+                return "Check-In", "Check-In time is too early"
+    else:
+        return "Attendance", "Attendance is not within the valid attendance window"
+    
+
 class Thread(QThread):
     crashed = pySignal(Exception)
 
@@ -37,6 +81,49 @@ class Thread(QThread):
             return True
         self.requestInterruption()
         self.quit()
+        return self.wait(timeout)
+
+
+class Thread(QThread):
+    crashed = pySignal(Exception)
+
+    def __init__(
+        self,
+        func: Optional[Callable] = None,
+        main_window: Optional[QMainWindow] = None
+    ):
+        super().__init__()
+
+        self.setParent(None)
+
+        self.main_window = main_window
+        self.func = func or (lambda: None)
+
+    def run(self):
+        try:
+            self.func()
+
+        except Exception as error:
+            self.crashed.emit(error)
+
+            if self.main_window is not None:
+                signal = getattr(self.main_window, "crashed_signal", None)
+
+                if signal is not None:
+                    signal.emit(error)
+
+    def stop(self, timeout: int = 2000) -> bool:
+        """
+        Request cooperative shutdown.
+
+        Returns True if the thread has stopped within the timeout.
+        """
+        if not self.isRunning():
+            return True
+
+        self.requestInterruption()
+        self.quit()
+
         return self.wait(timeout)
 
 class FileManager:

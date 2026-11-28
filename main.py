@@ -165,13 +165,14 @@ class Window(QMainWindow):
         # Create sidebar
         main_sidebar_widget = BaseWidget(QHBoxLayout)
         main_sidebar_widget.setProperty("class", "Sidebar")
+        main_sidebar_widget.key_pressed.connect(lambda: print("ife"))
         
-        self.sub_sidebar_widget = BaseWidget()
-        self.sub_sidebar_widget.setFixedWidth(200)
-        self.sub_sidebar_widget.setProperty("class", "SubSidebar")
+        sub_sidebar_widget = BaseWidget()
+        sub_sidebar_widget.setFixedWidth(200)
+        sub_sidebar_widget.setProperty("class", "SubSidebar")
         
-        self.sub_sidebar_widget.setSpacing(0)
-        self.sub_sidebar_widget.setContentsMargins(0, 0, 0, 0)
+        sub_sidebar_widget.setSpacing(0)
+        sub_sidebar_widget.setContentsMargins(0, 0, 0, 0)
         
         # Create stacked widget for content
         self.stack = QStackedWidget()
@@ -225,12 +226,12 @@ class Window(QMainWindow):
                     QTimer.singleShot(100, func)
                 
                 self.stack.addWidget(widget)
-                self.sub_sidebar_widget.addWidget(button)
+                sub_sidebar_widget.addWidget(button)
             else:
-                self.sub_sidebar_widget.addStretch()
+                sub_sidebar_widget.addStretch()
         
         # Add sub sidebar widgets to main sidebar layout
-        main_sidebar_widget.addWidget(self.sub_sidebar_widget)
+        main_sidebar_widget.addWidget(sub_sidebar_widget)
         # main_sidebar_widget.addWidget(self.toggle_sidebar_button)
         
         # Add widgets to main layout
@@ -626,17 +627,17 @@ class Window(QMainWindow):
         
         return super().keyPressEvent(a0)
     
-    def closeEvent(self, event):
+    def closeEvent(self, a0):
         if not self.saved:
             reply = QMessageBox.question(self, "Save", "Save before quitting?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel)
             
             if reply == QMessageBox.StandardButton.Yes:
                 self.file.save()
             elif reply == QMessageBox.StandardButton.Cancel:
-                event.ignore()
+                a0.ignore()
                 return
         
-        event.accept()
+        self.connection_screen.thread_safe_close_event(a0)
     
     def make_option_button_func(self, name: str, index: int, custom_func: Optional[Callable[[str], None]]):
         def func():

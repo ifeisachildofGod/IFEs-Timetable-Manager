@@ -2,12 +2,6 @@
 from .imports import *
 
 
-def check_states(t: Time, cin: Time, cout: Time, cin_interval: int, cout_interval: int):
-    is_cin = (cin.in_minutes() - cin_interval) <= t.in_minutes() <= (cin.in_minutes() + cin_interval)
-    is_cout = (cout.in_minutes() - cout_interval) <= t.in_minutes() <= (cout.in_minutes() + cout_interval)
-    
-    return is_cin, is_cout
-
 def process_from_data(data, data_class_mapping: dict[str, type] | None = None, class_mapping: dict[str, type] | None = None):
     class_mapping = class_mapping if class_mapping is not None else {}
     data_class_mapping = data_class_mapping if data_class_mapping is not None else {}

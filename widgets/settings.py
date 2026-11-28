@@ -125,7 +125,7 @@ class _Staff_CardScanScreen(BaseWidget):
     iud_changed = pySignal(ID)
     comm_signal = pySignal(str)
     
-    def __init__(self, entry: _T, parent: SettingsScreen, comm_system: BaseCommSystem):
+    def __init__(self, entry: _T, parent: StaffSettingEntry, comm_system: BaseCommSystem):
         super().__init__()
         
         GLOBAL_VARS.STAFF_IUD_REGISTRATION_ACTIVE = True
@@ -189,7 +189,6 @@ class _Staff_CardScanScreen(BaseWidget):
         self.deleteLater()
         
         self._parent.card_scan_screen_closed.emit()
-        self._parent.card_scan_screen = None
         
         for opt_info in self._parent.i_parent.window().option_buttons:
             if opt_info is not None:
@@ -378,9 +377,10 @@ class StaffSettingEntry[_T](BaseSettingEntry[_T]):
         self.card_scan_screen = None
         
         self.attendance_manager = attendance_manager
-        self.comm_system: BaseCommSystem = self.i_parent._window.comm_system
         
         super().__init__(i_parent, general_entry_name, extended_placeholders, custom_settings_format, entry, stack)
+
+        self.comm_system: BaseCommSystem = self.i_parent._window.comm_system
         
         self.root_profile_pic_path = "src/images/profile"
         
@@ -405,12 +405,12 @@ class StaffSettingEntry[_T](BaseSettingEntry[_T]):
         settings_screen = super().open_settings()
         
         def open_card_scan():
-            if not self.comm_system.devices.all():
+            if next((False for d in self.comm_system.devices.all() if d.is_connected), True):
                 QMessageBox.warning(self, "CardScannerError", "No device connected")
                 
                 return
             
-            self.card_scan_screen = _Staff_CardScanScreen(self.entry, self.comm_system)
+            self.card_scan_screen = _Staff_CardScanScreen(self.entry, self, self.comm_system)
             
             self.stack.addWidget(self.card_scan_screen)
             self.stack.setCurrentWidget(self.card_scan_screen)
@@ -715,8 +715,9 @@ class CombinedSubjectsSettingEntry(BaseSettingEntry[CombinedSubject]):
             super().simple_name_empty(text)
 
 class TeachersSettingEntry(StaffSettingEntry[Teacher]):
-    def __init__(self, parent: StaffMainWidget, entry: Optional[Teacher], timetable_editor: SchoolTimetableEditor, attendance_manager: AttendanceManager, stack: QStackedWidget):
+    def __init__(self, parent: StaffMainWidget, entry: Optional[Teacher], timetable_editor: SchoolTimetableEditor, attendance_manager: AttendanceManager, class_attendance_signal: pyBoundSignal, stack: QStackedWidget):
         self.timetable_editor = timetable_editor
+        self.class_attendance_signal = class_attendance_signal
         
         super().__init__(
             parent,
@@ -726,6 +727,7 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
                 ("Assing the subjects this teacher generally teaches", (Teacher_SelectionList, (self.timetable_editor,), None)),
                 ("Assign a particular subject and class to this teacher", (Teacher_DropdownCheckBoxes, (self.timetable_editor,), Qt.AlignmentFlag.AlignCenter)),
                 ("General Information and Statistics", (self.new_stats_widgets, None)),
+                ("Class Attendance", (self.new_class_attendance_widget, None)),
                 ("Attendance and Punctuality", (self.new_charts_widgets, None)),
             ],
             entry,
@@ -750,6 +752,56 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
             for cls in subject.classes.values():
                 if next((True for s in SCHOOL.subjects.values() if isinstance(s, CombinedSubject) and s.classes.get(subject.id, {}).get(cls.id)), False) or (subject.id in cls.subjects and cls.subjects[subject.id].teacher is not None and self.entry.id == cls.subjects[subject.id].teacher.id):
                     self.add_class_subject_info(subject, cls)
+        
+        self.class_attendance_signal.connect(self.add_teacher_class_attendance)
+    
+    def _get_class_attendance_check_states(self, period: Period, break_period: int, previous_entry: AttendanceEntry, time_setting: TimetableTime, time_stamps: list[Time]):
+        total_duration = period.time.in_minutes() - time_setting.start_time.in_minutes()
+        is_at_or_beyond_break = (total_duration // time_setting.interval) >= (break_period - 1)
+        break_interval_adjustment = (time_setting.break_time_duration - time_setting.interval) * is_at_or_beyond_break
+        
+        attendance_p_index = int((total_duration - break_interval_adjustment) // time_setting.interval)
+        
+        p_start_time = time_stamps[attendance_p_index]
+        p_end_time = time_stamps[attendance_p_index + 1]
+        
+        return attendance_p_index, validate_and_determine_check_state(
+            period,
+            p_start_time,
+            p_end_time,
+            SCHOOL.attendance.teacher_attendance_time_settings.check_in_border_interval_minutes,
+            SCHOOL.attendance.teacher_attendance_time_settings.check_out_border_interval_minutes,
+            SCHOOL.attendance.teacher_attendance_time_settings.timeline_dates,
+            previous_entry
+        )
+    
+    def _get_class_attendance_entry_widget(self, entry: AttendanceEntry, cls: Class, period_index: int):
+        entry_widget = BaseWidget()
+        entry_widget.setContentsMargins(10, 10, 10, 10)
+        entry_widget.setProperty("class", "BorderRadiused Bordered SpecialBG1")
+        
+        break_period = next(i + 1 for i, s_p in enumerate(cls.timetable.table[entry.period.day]) if s_p.id == BreakPeriod.id)
+        
+        time_setting = SCHOOL.settings.TIMETABLE_time_settings[cls.level.id].get(entry.period.day, SCHOOL.settings.TIMETABLE_time_settings[cls.level.id]["Everyday"])
+        time_stamps = time_setting.get_timetable_stamps(len(cls.timetable.table[entry.period.day]), break_period)
+        
+        entry_widget.addWidget(QLabel(f"<span style='font-weight: 700; font-size: 28px'>{cls.level.name.full()} {cls.name}</span>"), alignment=Qt.AlignmentFlag.AlignCenter)
+        entry_widget.addWidget(QLabel(f"<span style='font-weight: 900; font-size: 25px; color: {THEME_MANAGER.pallete_get("fg1")};'>{time_stamps[period_index]}</span>"), alignment=Qt.AlignmentFlag.AlignCenter)
+        
+        base = BaseWidget(QHBoxLayout)
+        base.setContentsMargins(0, 0, 0, 0)
+        base.setProperty("class", "NoBackground")
+        
+        base.addWidget(QLabel(f"<span style='font-size: 20px; font-weight: 500; color: {THEME_MANAGER.pallete_get("disabled")};'>{positionify(period_index + 1)} Period</span>"), stretch=1)
+        base.addWidget(QLabel(f"<span style='font-size: 30px; font-weight: 900; color: {THEME_MANAGER.pallete_get("disabled")};'>●</span>"), stretch=1)
+        base.addWidget(QLabel(f"<span style='font-size: 20px; font-weight: 700; color: {THEME_MANAGER.pallete_get("disabled")};'>{"<br>".join(wrapify_text(cls.timetable.table[entry.period.day][period_index].cls_name(), 20))}</span>"), stretch=1)
+        base.addWidget(QLabel(f"<span style='font-size: 30px; font-weight: 900; color: {THEME_MANAGER.pallete_get("disabled")};'>●</span>"), stretch=1)
+        base.addWidget(QLabel(f"<span style='font-size: 20px; font-weight: 700; color: {THEME_MANAGER.pallete_get("disabled")};'>{entry.period.day}, {entry.period.date}<br>{entry.period.month} {entry.period.year}</span>"), stretch=1)
+        
+        entry_widget.addWidget(base, alignment=Qt.AlignmentFlag.AlignCenter)
+        entry_widget.addWidget(QLabel(f"<span style='font-size: 25px; font-weight: 700; color: {THEME_MANAGER.pallete_get("fg4")};'>Check-{"In" if entry.is_check_in else "Out"}</span>"), alignment=Qt.AlignmentFlag.AlignCenter)
+        
+        return entry_widget
     
     def add_subject_info(self, subject: Subject):
         def last_func(t_sl: Teacher_SelectionList):
@@ -783,6 +835,63 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
             subj_t_dp_cb.getScrollWidget().verticalScrollBar().setValue(subj_widget.y() + lvl_wd.y() + lvl_wd.widget.get(cls.id).y())
         
         self.final_subject_class_selection_info_list.get(subject.id).inner_widget.addWidget(cls.id, self.get_link(f"{cls.level.name.full()} {cls.name}", self.make_link_func(1, open_subj_dp, last_func)))
+    
+    def add_teacher_class_attendance(self, info: tuple[str, str]):
+        iud, period_str = info
+        
+        if iud != self.entry.IUD:
+            return
+        
+        period = Period.str_to_period(period_str)
+        previous_entry = next((entry for entry in sorted(self.entry.class_attendance, key=lambda e: period.in_minutes() - e.period.in_minutes()) if period.time.in_minutes() > entry.period.time.in_minutes() and period.day == entry.period.day and period.date == entry.period.date and period.month == entry.period.month and period.year == entry.period.year), None)
+        
+        s_period_index = None
+        check_state = None
+        
+        for s in self.entry.subjects.values():
+            c_subjs = [s_s for s_s in SCHOOL.subjects.values() if isinstance(s_s, CombinedSubject) and s.id in s_s.classes]
+            
+            for cls in s.classes.values():
+                break_period = next(i + 1 for i, s_p in enumerate(cls.timetable.table[period.day]) if s_p.id == BreakPeriod.id)
+                
+                time_setting = SCHOOL.settings.TIMETABLE_time_settings[cls.level.id].get(period.day, SCHOOL.settings.TIMETABLE_time_settings[cls.level.id]["Everyday"])
+                time_stamps = time_setting.get_time_stamps(len(cls.timetable.table[period.day]), break_period)
+                
+                if s.id in cls.subjects and cls.subjects[s.id].teacher is not None and cls.subjects[s.id].teacher.id == self.entry.id:
+                    s_period_index, check_state = self._get_class_attendance_check_states(period, break_period, previous_entry, time_setting, time_stamps)
+                else:
+                    for c_subj in c_subjs:
+                        if c_subj.id in cls.subjects and (cls_c_subj_teacher := next(s_s.teacher for s_s in cls.subjects[c_subj.id].subjects if s.id == s_s.id)) is not None and cls_c_subj_teacher.id == self.entry.id:
+                            s_period_index, check_state = self._get_class_attendance_check_states(period, break_period, previous_entry, time_setting, time_stamps)
+                
+                if isinstance(check_state, bool) and s_period_index is not None:
+                    break
+        
+        if isinstance(check_state, bool):
+            is_check_in = check_state
+        elif isinstance(check_state, tuple):
+            send_msg, scan_failed_msg = check_state
+            
+            self.comm_system.send_message(f"UNSCANNED")
+            
+            QTimer.singleShot(
+                500,
+                lambda: self.comm_system.send_message(f"    Invalid     _    {send_msg}")
+            )
+            
+            QMessageBox.warning(self.parent_widget, f"{send_msg.replace("-", "")}Error", scan_failed_msg.replace("duty", "class"))
+            
+            return
+        else:
+            raise ValueError(f"InternalError: Check state is an invalid type ({type(check_state)})")
+        
+        att_entry = AttendanceEntry(period, self.entry, is_check_in)
+        
+        self.entry.class_attendance.append((att_entry, cls, s_period_index))
+        
+        if self.settings_screen:
+            class_attendance_widget = self.settings_screen.custom_settings_widgets["Class Attendance"]
+            class_attendance_widget.addWidget(self._get_class_attendance_entry_widget(att_entry, cls, s_period_index), alignment=Qt.AlignmentFlag.AlignCenter)
     
     def get_staff_attendance_data(self):
         weeks_data = {}
@@ -832,6 +941,17 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
                 full_y_plot_points.append([index, day, y_plot_points])
         
         return full_y_plot_points
+    
+    def new_class_attendance_widget(self):
+        class_attenndance_widget = BaseFlowGridWidget(4)
+        class_attenndance_widget.setVerticalSpacing(4)
+        class_attenndance_widget.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        class_attenndance_widget.setFixedHeight(300)
+        
+        for entry, cls, period_index in self.entry.class_attendance:
+            class_attenndance_widget.addWidget(self._get_class_attendance_entry_widget(entry, cls, period_index), alignment=Qt.AlignmentFlag.AlignCenter)
+        
+        return class_attenndance_widget
     
     def new_stats_widgets(self):
         stats_widget = BaseScrollWidget(QHBoxLayout)
@@ -938,13 +1058,17 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
                         duty_days_map[day] = QLabel()
                         duties_widget.addWidget(LabeledField(day, duty_days_map[day]))
                     
+                    timing = SCHOOL.settings.TIMETABLE_time_settings[cls.level.id].get(day, SCHOOL.settings.TIMETABLE_time_settings[cls.level.id]["Everyday"])
+                    stamps = timing.get_timetable_stamps(cls.level.period_amount, cls.level.break_period)
+                    
                     for period in (i + 1 for i, s in enumerate(cls.timetable.table[day]) if s.id == subject.id):
                         duty_days_map[day].setText(
                             duty_days_map[day].text() + f"""
                                 <span>
-                                    <span style='font-size: 20px; font-weight: 500; color: {THEME_MANAGER.process_stylesheet("{disabled}")};'>{cls.level.name.full()} {cls.name}:  </span>
-                                    <span style='font-size: 15px; font-weight: 900; color: {THEME_MANAGER.process_stylesheet("{text}")};'>{subject.name.full()}</span>
-                                    <span style='font-size: 15px; font-weight: 600; color: {THEME_MANAGER.process_stylesheet("{hover__text}")};'>Period <b>{period}</b></span>
+                                    <span style='font-size: 20px; font-weight: 500; color: {THEME_MANAGER.process_stylesheet("{disabled}")};'>
+                                        {cls.level.name.full()} {cls.name} ● {positionify(period)} Period ● <span style="color: {THEME_MANAGER.process_stylesheet("{sl_selected}")}; font-weight: 600">{stamps[period - 1]}</span>:
+                                    </span>
+                                    <span style='font-size: 18px; font-weight: 900; color: {THEME_MANAGER.process_stylesheet("{text}")};'>{subject.name.full()}</span>
                                 </span>
                                 <br>
                             """
@@ -986,6 +1110,7 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
     
     def delete(self):
         delete_teacher(self.id, self.timetable_editor)
+        self.class_attendance_signal.disconnect(self.add_teacher_class_attendance)
         
         return super().delete()
 
@@ -1415,6 +1540,8 @@ class SubjectsMainWidget(BaseSettingWidget[Subject | CombinedSubject]):
             self.window().saved_state_changed.emit(True)
 
 class StaffMainWidget(BaseSettingWidget[Teacher | Prefect]):
+    class_attendance_signal = pySignal(list)
+    
     def __init__(self, window: QMainWindow, timetable_editor: SchoolTimetableEditor, attendance_manager: AttendanceManager, page_tracker: list[QPushButton | BaseWidget], option_buttons: QPushButton):
         self.timetable_editor = timetable_editor
         self.attendance_manager = attendance_manager
@@ -1427,6 +1554,9 @@ class StaffMainWidget(BaseSettingWidget[Teacher | Prefect]):
         time_settings_widget.addWidget(LabeledField("Prefect Attendance Time Settings", self.get_timing_settings(SCHOOL.attendance.prefect_attendance_time_settings)))
         
         self.central_widget.insertWidget(0, time_settings_widget)
+        
+        self.comm_system: BaseCommSystem = self._window.comm_system
+        self.comm_system.set_data_point("TC ATT", self.class_attendance_signal)
     
     def enter_pressed(self, key: int, id: Optional[ID] = None):
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -1468,7 +1598,7 @@ class StaffMainWidget(BaseSettingWidget[Teacher | Prefect]):
         match button_index:
             case 0:
                 widget_type = TeachersSettingEntry
-                params = self.timetable_editor, self.attendance_manager
+                params = self.timetable_editor, self.attendance_manager, self.class_attendance_signal
             case 1:
                 widget_type = PrefectsSettingEntry
                 params = self.attendance_manager,

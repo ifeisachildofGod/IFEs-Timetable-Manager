@@ -1591,7 +1591,6 @@ class SettingsScreen[_T](BaseWidget):
         
         self.scroll_widget = BaseScrollWidget() ; self.scroll_widget.addWidget(self.body_widget)
         self.scroll_widget.setContentsMargins(0, 0, 15, 0)
-        self.scroll_widget.setProperty("class", "Borderless")
         
         self.i_parent.add_buttons_widget.setVisible(False)
         
@@ -2093,11 +2092,15 @@ class BaseSettingWidget[_T](BaseWidget):
 
 
 class BaseSelectionList[_T](BaseScrollWidget):
-    def __init__(self, parent: BaseSettingEntry, id: ID, selected_items: list[tuple[ID, _T | tuple[_T, int]]], content_scope: dict[ID, _T | tuple[_T, int]]):
+    def __init__(self, parent: BaseSettingEntry, id: ID, selected_items: list[tuple[ID, _T | tuple[_T, int]]], content_scope: dict[ID, _T | tuple[_T, int]], item_selected_func: Optional[Callable[[ID, int], None]] = None, item_removed_func: Optional[Callable[[ID, int], None]] = None):
         super().__init__()
         
         self.id = id
         self._parent = parent
+        
+        self.item_selected_func = item_selected_func
+        self.item_removed_func = item_removed_func
+        
         self.setFixedHeight(400)
         
         self.widgets: dict[ID, _BaseSelectObjectWidget] = {}
@@ -2146,11 +2149,17 @@ class BaseSelectionList[_T](BaseScrollWidget):
         
         return r
     
-    def item_removed(self, id: ID, index: int):
-        raise NotImplementedError()
-    
     def item_selected(self, id: ID, index: int):
-        raise NotImplementedError()
+        if self.item_selected_func:
+            self.item_selected_func(id, index)
+        else:
+            raise NotImplementedError()
+    
+    def item_removed(self, id: ID, index: int):
+        if self.item_removed_func:
+            self.item_removed_func(id, index)
+        else:
+            raise NotImplementedError()
     
     def go_to(self, widget: "SL_SelectedWidget"):
         def func():
@@ -2254,12 +2263,20 @@ class BaseDayOfTheWeekEditor(BaseSettingDialog):
         self.full_scope = self._get_sl_tokens(DAYS_OF_THE_WEEK)
         self.selected_scope = selected_scope or self._get_sl_tokens(self.weekdays)
         
-        super().__init__(title)
+        super().__init__(title, BaseWidget)
 
-        self.addWidget(central_widget := BaseSelectionList(parent, None, self.selected_scope, dict(self.full_scope)))
+        self.addWidget(BaseSelectionList(parent, None, self.selected_scope, dict(self.full_scope), self.item_selected, self.item_removed))
     
     def _get_sl_tokens(self, weekdays: list[str]):
         return [(day, (Entry(day, Name(day)), i)) for i, day in enumerate(weekdays)]
+    
+    def _item_selected(self, prev_weekdays: list[str], day: str, index: int):
+        days_of_the_week = self._get_sl_tokens(prev_weekdays)
+        
+        day_data = next(v for v in self.full_scope if v[0] == day)
+        days_of_the_week.insert(index, day_data)
+        
+        return dict(days_of_the_week)
     
     def _item_removed(self, prev_weekdays: list[str], day: str):
         days_of_the_week = self._get_sl_tokens(prev_weekdays)
@@ -2275,13 +2292,12 @@ class BaseDayOfTheWeekEditor(BaseSettingDialog):
         
         return dict(days_of_the_week)
     
-    def _item_selected(self, prev_weekdays: list[str], day: str, index: int):
-        days_of_the_week = self._get_sl_tokens(prev_weekdays)
-        
-        day_data = next(v for v in self.full_scope if v[0] == day)
-        days_of_the_week.insert(index, day_data)
-        
-        return dict(days_of_the_week)
+    def item_selected(self, index: int):
+        raise NotImplementedError()
+    
+    def item_removed(self, index: int):
+        raise NotImplementedError()
+
 
 
 
