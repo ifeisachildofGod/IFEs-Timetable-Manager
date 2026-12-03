@@ -50,6 +50,12 @@ class Time:
         return f"{"0" if self.hour < 10 else ""}{self.hour}:{"0" if self.minute < 10 else ""}{self.minute}:{"0" if self.second < 10 else ""}{self.second}"
     
     @staticmethod
+    def from_time_str(str_time: str):
+        hour, min, sec = str_time.split()[3].split(":")
+        
+        return Time(int(hour), int(min), int(sec))
+    
+    @staticmethod
     def from_str(value: str):
         hour, min, sec = value.split(":")
         
@@ -96,12 +102,6 @@ class Time:
         
         if self.hour >= 24 or self.minute >= 60:
             self.normalize()
-    
-    @staticmethod
-    def str_to_time(str_time: str):
-        hour, min, sec = str_time.split()[3].split(":")
-        
-        return Time(int(hour), int(min), int(sec))
     
     def copy(self):
         return Time(self.hour, self.minute, self.second)
@@ -183,7 +183,7 @@ class Period:
             del self.time._carry
     
     @staticmethod
-    def str_to_period(str_time: str):
+    def from_time_str(str_time: str):
         day, month, date, _, year = str_time.split()
         
         day = next((dotw for dotw in DAYS_OF_THE_WEEK if day in dotw))
@@ -191,8 +191,12 @@ class Period:
         date = int(date)
         year = int(year)
         
-        return Period(Time.str_to_time(str_time), day, date, month, year)
+        return Period(Time.from_time_str(str_time), day, date, month, year)
     
+    def to_time_str(self):
+        return f"{self.day[:3]} {self.month[:3]} {self.date} {self.time.to_str()} {self.year}"
+    
+    @staticmethod
     def from_str(value: str):
         t, day, date, month, year = value.split()
         

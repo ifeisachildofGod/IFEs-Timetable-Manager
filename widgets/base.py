@@ -625,7 +625,7 @@ class BaseWidget(QWidget):
     def getLayout(self):
         return self.main_layout
     
-    def getChildren(self, a0: Optional[type[_T] | tuple[type[_T]]] = None):
+    def getChildren(self, a0: Optional[type[_T] | tuple[type[_T]]] = None) -> list[_T | QWidget]:
         return list(c for c in self._children if isinstance(c, (a0 if a0 is not None else QWidget)))
 
 class BaseScrollWidget(BaseWidget):
@@ -1753,7 +1753,6 @@ class SettingsScreen[_T](BaseWidget):
         self._parent.settings_screen = None
 
 class BaseSettingEntry[_T](BaseWidget):
-    entry_type: type[_T]
     name_changed = pySignal(Name)
     deleted = pySignal()
     settings_screen_opened = pySignal()
@@ -1801,7 +1800,10 @@ class BaseSettingEntry[_T](BaseWidget):
         delete_button.setProperty("class", "SettingEntryClose")
         delete_button.clicked.connect(self.delete)
         
-        self.top_area.addWidget(QLabel(f"<b>{self.general_entry_name}</b>"))
+        self.general_name_label = QLabel(f"<b>{self.general_entry_name}</b>")
+        self.general_name_label.setProperty("class", f"{self.general_entry_name.title().replace(" ", "")}EntryGeneralName")
+        
+        self.top_area.addWidget(self.general_name_label)
         self.top_area.addStretch()
         self.top_area.addWidget(delete_button)
         
@@ -1848,22 +1850,29 @@ class BaseSettingEntry[_T](BaseWidget):
         
         self.__init = False
     
-    def sync_reload(self, action: str, record_id: str, data: Optional[dict]):
+    def sync_reload(self, action: str, data: Optional[dict]):
         match action:
             case "simpleName-edited":
+                text: str = data["text"]
+                
                 if self.settings_screen is None:
-                    self.simple_name_changed(data["text"], None)
+                    self.simple_name_changed(text, None)
                     self.set_name_text()
                 else:
-                    self.settings_screen.simple_line_edit.setText(data["text"])
+                    self.settings_screen.__init = True
+                    self.settings_screen.simple_line_edit.setText(text)
+                    self.settings_screen.__init = False
             case "extendedName-edited":
+                text: str = data["text"]
                 index: int = data["index"]
                 
                 if self.settings_screen is None:
-                    self.extended_name_changed(index, data["text"], None)
+                    self.extended_name_changed(index, text, None)
                     self.set_name_text()
                 else:
-                    self.settings_screen.extended_line_edits[index].setText(data["text"])
+                    self.settings_screen.__init = True
+                    self.settings_screen.extended_line_edits[index].setText(text)
+                    self.settings_screen.__init = False
     
     def _simple_name_changed(self, text: str):
         if self.settings_screen:
@@ -1982,6 +1991,8 @@ class BaseSettingWidget[_T](BaseWidget):
     def __init__(self, names: list[str], window: QMainWindow, page_tracker: list[QPushButton | BaseWidget], option_button: QPushButton, sync: SyncManager):
         super().__init__()
         
+        self.__init = True
+        
         self._window = window
         self.names = names
         self.page_tracker = page_tracker
@@ -2028,15 +2039,21 @@ class BaseSettingWidget[_T](BaseWidget):
         self.key_pressed.connect(self.enter_pressed)
         
         self.init_saved_variables()
+        
+        self.__init = False
     
     def sync_reload(self, action: str, id: str, data: Optional[dict]):
         id = ID(id)
         
         match action:
             case "add":
+                self.__init = True
                 self.add(id=id, button_index=data["button_index"])
+                self.__init = False
             case "delete":
+                self.__init = True
                 self.widgets[id].delete()
+                self.__init = False
     
     def init_saved_variables(self):
         global_variables = self.get_global()
@@ -2087,19 +2104,20 @@ class BaseSettingWidget[_T](BaseWidget):
         
         if focus is not None and focus:
             widget.setFocus()
-            
+        
+        if entry is None:
+            QTimer.singleShot(
+                100,
+                lambda: self.scroll_widget.getScrollWidget().verticalScrollBar().setValue(widget.y())
+            )
+        
+        if not self.__init:
             self.sync.queue_operation(
                 self.sync.generate_action_name(self.name, "main", "add"),
                 widget.entry.id,
                 {
                     "button_index": button_index
                 }
-            )
-        
-        if entry is None:
-            QTimer.singleShot(
-                100,
-                lambda: self.scroll_widget.getScrollWidget().verticalScrollBar().setValue(widget.y())
             )
         
         return widget.entry
@@ -2120,11 +2138,12 @@ class BaseSettingWidget[_T](BaseWidget):
                     gv.remove(widget.entry.id)
                     break
         
-        self.sync.queue_operation(
-            self.sync.generate_action_name(self.name, "main", "delete"),
-            widget.entry.id
-        )
-        
+        if not self.__init:
+            self.sync.queue_operation(
+                self.sync.generate_action_name(self.name, "main", "delete"),
+                widget.entry.id
+            )
+            
         return widget.entry.id
 
 

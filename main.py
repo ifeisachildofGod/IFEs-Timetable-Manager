@@ -157,8 +157,8 @@ class Window(QMainWindow):
         
         self.page_tracker = [subjects_btn]
         
-        self.attendance_manager = AttendanceManager(self)
-        self.timetable_widget = SchoolTimetableEditor(self.sync)
+        self.attendance_manager = AttendanceManager(self, attendance_btn, self.sync)
+        self.timetable_widget = SchoolTimetableEditor(timetable_btn, self.sync)
         
         self.subjects_widget = SubjectsMainWidget(self, self.timetable_widget, self.attendance_manager, self.page_tracker, subjects_btn, self.sync)
         self.staff_widget = StaffMainWidget(self, self.timetable_widget, self.attendance_manager, self.page_tracker, staff_btn, self.sync)
@@ -285,10 +285,15 @@ class Window(QMainWindow):
             
             action_cls, action_sub_cls, *remainder = action.split("-")
             
-            if action_sub_cls == "main":
-                self.option_name_mapping[action_cls.lower()].sync_reload("-".join(remainder), record_id, data)
-            elif action_sub_cls == "entry":
-                self.option_name_mapping[action_cls.lower()].widgets[ID(record_id)].sync_reload("-".join(remainder), record_id, data)
+            main_widget = self.option_name_mapping[action_cls.lower()]
+            
+            if isinstance(main_widget, BaseSettingWidget):
+                if action_sub_cls == "main":
+                    main_widget.sync_reload("-".join(remainder), record_id, data)
+                elif action_sub_cls == "entry":
+                    main_widget.widgets[ID(record_id)].sync_reload("-".join(remainder), record_id, data)
+            elif isinstance(main_widget, AttendanceManager):
+                main_widget.sync_reload("-".join(remainder), data)
     
     def _file_init(self, index: int, arg: str):
         if index == 0:
@@ -675,6 +680,13 @@ class Window(QMainWindow):
             elif reply == QMessageBox.StandardButton.Cancel:
                 a0.ignore()
                 return
+            else:
+                root_path = self.staff_widget.root_profile_image_path()
+                
+                for path in root_path.glob("*"):
+                    os.remove(path)
+                
+                os.rmdir(root_path)
     
     def make_option_button_func(self, name: str, index: int, custom_func: Optional[Callable[[str], None]]):
         def func():

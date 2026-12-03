@@ -1742,10 +1742,13 @@ class ClassTimetable(QTableWidget):
             label.update_info()
 
 class SchoolTimetableEditor(BaseWidget):
-    def __init__(self, sync: SyncManager):
+    def __init__(self, option_button: QPushButton, sync: SyncManager):
         super().__init__()
         
+        self.option_button = option_button
         self.sync = sync
+        
+        self.name = self.option_button.text()
         
         self.setAcceptDrops(True)
         

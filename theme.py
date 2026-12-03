@@ -10,6 +10,7 @@ PALETTES = {
         
         "light_text": "#ffffff",
         "dark_text": "#000000",
+        "dark_text2": "#404040",
         
         "subject_bg": "#026fb8",
         "combinedsubject_bg": "#530173",
@@ -896,6 +897,9 @@ STYLESHEET = '''
     }}
     QWidget.ClassLevelSettingsEntry {{
         background-color: {classlevel_bg};
+    }}
+    QLabel.ClassLevelEntryGeneralName {{
+        color: {dark_text2};
     }}
     QLabel.ClassLevelSettingsMainText {{
         color: {dark_text};

@@ -25,6 +25,8 @@ class _Widget_DP_Option(BaseWidget):
 
 class Subject_SelectionList(BaseSelectionList[Teacher]):
     def __init__(self, parent: BaseSettingEntry[Subject], id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
+        self.__init = True
+        
         self.entry: Subject = SCHOOL.subjects[id]
         
         self.combined_subjects = [s for s in SCHOOL.subjects.values() if isinstance(s, CombinedSubject) and id in s.classes]
@@ -36,6 +38,8 @@ class Subject_SelectionList(BaseSelectionList[Teacher]):
         self.timetable_editor = timetable_editor
         
         self.teacher_info_list: KeyedListWidget[ID, QLabel] = self._parent.teacher_info_list
+        
+        self.__init = False
     
     def _get_list_data(self, id: ID):
         selected = {t_id: teacher for t_id, teacher in SCHOOL.teachers.items() if id in teacher.subjects}
@@ -83,13 +87,14 @@ class Subject_SelectionList(BaseSelectionList[Teacher]):
         
         self._parent.add_teacher_info(teacher)
         
-        self.sync.queue_operation(
-            self.sync.generate_action_name(self._parent.i_parent.name, "entry", "subject", "teacher", "select"),
-            self.entry.id,
-            {
-                "id": id
-            }
-        )
+        if not self.__init:
+            self.sync.queue_operation(
+                self.sync.generate_action_name(self._parent.i_parent.name, "entry", "subject", "teacher", "select"),
+                self.entry.id,
+                {
+                    "id": id
+                }
+            )
     
     def item_removed(self, id: ID, _):
         c_subjects = [s for s in SCHOOL.subjects.values() if isinstance(s, CombinedSubject) and self.id in s.classes]
@@ -105,13 +110,14 @@ class Subject_SelectionList(BaseSelectionList[Teacher]):
         
         self.teacher_info_list.popWidget(id)
         
-        self.sync.queue_operation(
-            self.sync.generate_action_name(self._parent.i_parent.name, "entry", "subject", "teacher", "deselect"),
-            self.entry.id,
-            {
-                "id": id
-            }
-        )
+        if not self.__init:
+            self.sync.queue_operation(
+                self.sync.generate_action_name(self._parent.i_parent.name, "entry", "subject", "teacher", "deselect"),
+                self.entry.id,
+                {
+                    "id": id
+                }
+            )
 
 class Subject_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedListWidget[CLASS_ID, _Widget_DP_Option]]]):
     def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
@@ -251,17 +257,20 @@ class Subject_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedL
             self.class_info_list.popWidget(cls_id)
             name = self.sync.generate_action_name(self._parent.i_parent.name, "entry", "subject", "class", "deselect")
         
-        self.sync.queue_operation(
-            name,
-            self.entry.id,
-            {
-                "level-id": lvl_id,
-                "class-id": cls_id
-            }
-        )
+        if not self.__init:
+            self.sync.queue_operation(
+                name,
+                self.entry.id,
+                {
+                    "level-id": lvl_id,
+                    "class-id": cls_id
+                }
+            )
 
 class CombinedSubject_SelectionList(BaseSelectionList[Subject]):
     def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
+        self.__init = True
+        
         self.entry: CombinedSubject = SCHOOL.subjects[id]
         
         self.selected_items = {s.id: s for s in self.entry.subjects}
@@ -272,6 +281,8 @@ class CombinedSubject_SelectionList(BaseSelectionList[Subject]):
         self.timetable_editor = timetable_editor
         
         self.child_subjects_info_list: KeyedListWidget[ID, QLabel] = self._parent.child_subjects_info_list
+        
+        self.__init = False
         
     def _scope_check(self, subject: Subject | CombinedSubject):
         return isinstance(subject, Subject)
@@ -294,14 +305,15 @@ class CombinedSubject_SelectionList(BaseSelectionList[Subject]):
                 self.full_scope.pop(s_id)
                 self.removeWidget(self.widgets[s_id])
         
-        self.sync.queue_operation(
-            self.sync.generate_action_name(self._parent.i_parent.name, "entry", "combinedSubject", "subject", "select"),
-            self.entry.id,
-            {
-                "id": id
-            }
-        )
-    
+        if not self.__init:
+            self.sync.queue_operation(
+                self.sync.generate_action_name(self._parent.i_parent.name, "entry", "combinedSubject", "subject", "select"),
+                self.entry.id,
+                {
+                    "id": id
+                }
+            )
+        
     def item_removed(self, id, _):
         deassign_combined_subject_sub_subject(self.entry, id, self.timetable_editor, self._parent, self._parent.settings_screen.get_setting_widget(CombinedSubject_DropdownCheckBoxes))
         
@@ -312,13 +324,14 @@ class CombinedSubject_SelectionList(BaseSelectionList[Subject]):
                 self.full_scope[s_id] = s
                 self.insertWidget(len(self.full_scope) - 1, SL_UnSelectedWidget(self, s_id, s.name.full(), self.item_selected, self.item_removed, self._parent.window()))
 
-        self.sync.queue_operation(
-            self.sync.generate_action_name(self._parent.i_parent.name, "entry", "combinedSubject", "subject", "deselect"),
-            self.entry.id,
-            {
-                "id": id
-            }
-        )
+        if not self.__init:
+            self.sync.queue_operation(
+                self.sync.generate_action_name(self._parent.i_parent.name, "entry", "combinedSubject", "subject", "deselect"),
+                self.entry.id,
+                {
+                    "id": id
+                }
+            )
 
 class CombinedSubject_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedListWidget[ID, WidgetDropdown[KeyedListWidget[CLASS_ID, _Widget_DP_Option]]]]]):
     def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
@@ -508,18 +521,21 @@ class CombinedSubject_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdow
             self.offering_classes_info_list.get(subject.id).inner_widget.removeWidget(cls_id)
             name = self.sync.generate_action_name(self._parent.i_parent.name, "entry", "combinedSubject", "class", "deselect")
 
-        self.sync.queue_operation(
-            name,
-            self.entry.id,
-            {
-                "subject-id": subject.id,
-                "level-id": lvl_id,
-                "class-id": cls_id
-            }
-        )
+        if not self.__init:
+            self.sync.queue_operation(
+                name,
+                self.entry.id,
+                {
+                    "subject-id": subject.id,
+                    "level-id": lvl_id,
+                    "class-id": cls_id
+                }
+            )
 
 class Teacher_SelectionList(BaseSelectionList[Subject]):
     def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
+        self.__init = True
+        
         self.entry = SCHOOL.teachers[id]
         
         self.combined_subjects = [s for s in SCHOOL.subjects.values() if isinstance(s, CombinedSubject)]
@@ -530,6 +546,8 @@ class Teacher_SelectionList(BaseSelectionList[Subject]):
         self.timetable_editor = timetable_editor
         
         self.subjects_info_list: KeyedListWidget[ID, QLabel] = self._parent.subjects_info_list
+        
+        self.__init = False
     
     def _scope_check(self, teacher_id: ID, subject: Subject | CombinedSubject):
         if not isinstance(subject, Subject):
@@ -568,13 +586,14 @@ class Teacher_SelectionList(BaseSelectionList[Subject]):
         
         self._parent.add_subject_info(SCHOOL.subjects[id])
         
-        self.sync.queue_operation(
-            self.sync.generate_action_name(self._parent.i_parent.name, "entry", "teacher", "subject", "select"),
-            self.entry.id,
-            {
-                "id": id
-            }
-        )
+        if not self.__init:
+            self.sync.queue_operation(
+                self.sync.generate_action_name(self._parent.i_parent.name, "entry", "teacher", "subject", "select"),
+                self.entry.id,
+                {
+                    "id": id
+                }
+            )
     
     def item_removed(self, id, _):
         c_subjects = [s for s in SCHOOL.subjects.values() if isinstance(s, CombinedSubject) and id in s.classes]
@@ -583,13 +602,14 @@ class Teacher_SelectionList(BaseSelectionList[Subject]):
         
         self.subjects_info_list.popWidget(id)
         
-        self.sync.queue_operation(
-            self.sync.generate_action_name(self._parent.i_parent.name, "entry", "teacher", "subject", "deselect"),
-            self.entry.id,
-            {
-                "id": id
-            }
-        )
+        if not self.__init:
+            self.sync.queue_operation(
+                self.sync.generate_action_name(self._parent.i_parent.name, "entry", "teacher", "subject", "deselect"),
+                self.entry.id,
+                {
+                    "id": id
+                }
+            )
 
 class Teacher_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedListWidget[ID, WidgetDropdown[KeyedListWidget[CLASS_ID, _Widget_DP_Option]]]]]):
     def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
@@ -820,15 +840,16 @@ class Teacher_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedL
             self.final_subject_class_selection_info_list.get(subject.id).inner_widget.popWidget(cls_id)
             name = self.sync.generate_action_name(self._parent.i_parent.name, "entry", "teacher", "subjectClass", "deselect")
         
-        self.sync.queue_operation(
-            name,
-            self.entry.id,
-            {
-                "subject-id": subject.id,
-                "level-id": lvl_id,
-                "class-id": cls_id
-            }
-        )
+        if not self.__init:
+            self.sync.queue_operation(
+                name,
+                self.entry.id,
+                {
+                    "subject-id": subject.id,
+                    "level-id": lvl_id,
+                    "class-id": cls_id
+                }
+            )
     
     def make_link_func(self, t_id: ID, s_id: ID, cls_id: CLASS_ID):
         def func():
@@ -988,16 +1009,218 @@ class Teacher_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedL
             self.final_subject_class_selection_info_list.get(subject.id).inner_widget.popWidget(cls_id)
             name = self.sync.generate_action_name(self._parent.i_parent.name, "entry", "teacher", "combinedSubjectClass", "deselect")
         
-        self.sync.queue_operation(
-            name,
-            self.entry.id,
-            {
-                "combined-subject-id": c_subject_id,
-                "subject-id": subject.id,
-                "level-id": lvl_id,
-                "class-id": cls_id
-            }
-        )
+        if not self.__init:
+            self.sync.queue_operation(
+                name,
+                self.entry.id,
+                {
+                    "combined-subject-id": c_subject_id,
+                    "subject-id": subject.id,
+                    "level-id": lvl_id,
+                    "class-id": cls_id
+                }
+            )
+
+class Prefect_ClassSelector(BaseScrollWidget):
+    def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager):
+        super().__init__()
+        
+        self.__init =  True
+        
+        self.setFixedSize(250, 200)
+        
+        self.id = id
+        self._parent = parent
+        self.entry = SCHOOL.prefects[self.id]
+        self.sync = sync
+        
+        self.widgets: dict[CLASS_ID, QRadioButton] = {}
+        
+        overflow_limit = 10
+        
+        col_widget_1 = BaseWidget()
+        col_widget_2 = BaseWidget()
+        
+        classes = [cls for cls_level in SCHOOL.class_levels.values() for cls in cls_level.classes.values()]
+        
+        for i, cls in enumerate(classes):
+            rb = QRadioButton(f"{cls.level.name.full()} {cls.name}")
+            rb.setChecked(bool(self.entry.cls and self.entry.cls.id == cls.id))
+            rb.clicked.connect(self._make_select_func(cls))
+            
+            if len(classes) < overflow_limit or (len(classes) < overflow_limit * 2 and (i + 1) // overflow_limit == 0) or (len(classes) >= overflow_limit * 2 and (i + 1) <= len(classes) / 2):
+                col_widget_1.addWidget(rb, alignment=Qt.AlignmentFlag.AlignCenter)
+            else:
+                col_widget_2.addWidget(rb, alignment=Qt.AlignmentFlag.AlignCenter)
+            
+            self.widgets[cls.id] = rb
+        
+        col_widget_1.addStretch()
+        col_widget_2.addStretch()
+        
+        main_widget = BaseWidget(QHBoxLayout)
+        
+        main_widget.addWidget(col_widget_1, stretch=5)
+        main_widget.addWidget(col_widget_2, stretch=5)
+        
+        self.addWidget(main_widget)
+        
+        self.__init =  False
+    
+    def _make_select_func(self, cls: Class):
+        def func():
+            self.entry.cls = cls
+            
+            self._parent.set_class_label_text()
+            
+            if not self.__init:
+                self._parent.window().saved_state_changed.emit(True)
+                
+                self.sync.queue_operation(
+                    self.sync.generate_action_name(self._parent.i_parent.name, "entry", "prefect", "class", "select"),
+                    self.entry.id,
+                    {
+                        "level-id": cls.level.id,
+                        "class-id": cls.id
+                    }
+                )
+        
+        return func
+
+class Prefect_DutyAssigner(KeyedListScrollWidget[str, LabeledField[KeyedListFlowWidget[int, EditableCancelableEntry]]]):
+    def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager):
+        super().__init__()
+        
+        self.__init = True
+        
+        self.setFixedSize(650, 450)
+        self.setContentsMargins(10, 10, 10, 10)
+        
+        self.id = id
+        self._parent = parent
+        self.entry = SCHOOL.prefects[self.id]
+        self.sync = sync
+        
+        self.duty_widgets: dict[str, list[EditableCancelableEntry]] = {}
+        
+        if self.entry.cls:
+            for day in self.entry.cls.level.weekdays:
+                main_widget: KeyedListFlowWidget[int, EditableCancelableEntry] = KeyedListFlowWidget(4)
+                main_widget.setMinimumHeight(150)
+                main_widget.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+                
+                day_widg = LabeledField(day, main_widget)
+                
+                add_duty_button = QPushButton("Add Duty")
+                add_duty_button.clicked.connect(self._make_add_duty_func(main_widget, day))
+                
+                day_widg.title_area.addWidget(add_duty_button)
+                
+                if day in self.entry.duties:
+                    for i, duty in enumerate(self.entry.duties[day]):
+                        main_widget.addWidget(i, self._duty_entry(main_widget, day, duty))
+                
+                self.addWidget(day, day_widg)
+            
+            self.addStretch()
+        
+        self.duties_info: KeyedListWidget[str, LabeledField[KeyedListWidget[int, QLabel]]] = self._parent.duties_info
+        
+        self.__init = False
+    
+    def _make_entry_action_funcs(self, main_widget: KeyedListFlowWidget[int, EditableCancelableEntry], entry: EditableCancelableEntry, day: str):
+        def update():
+            index = self.duty_widgets[day].index(entry)
+            
+            self.entry.duties[day][index] = entry.get_text()
+            self.duties_info.get(day).inner_widget.get(index).setText(self.entry.duties[day][index])
+            
+            if not self.__init:
+                self._parent.window().saved_state_changed.emit(True)
+                
+                self.sync.queue_operation(
+                    self.sync.generate_action_name(self._parent.i_parent.name, "entry", "prefect", "duty", "update"),
+                    self.entry.id,
+                    {
+                        "day": day,
+                        "index": index,
+                        "text": entry.get_text()
+                    }
+                )
+        
+        def remove():
+            index = self.duty_widgets[day].index(entry)
+            
+            self.entry.duties[day].pop(index)
+            self.duty_widgets[day].pop(index)
+            
+            self.duties_info.get(day).inner_widget.popWidget(index)
+            
+            if not self.entry.duties[day]:
+                self.entry.duties.pop(day)
+                self.duty_widgets.pop(day)
+                
+                self.duties_info.popWidget(day)
+            
+            main_widget.popWidget(index, entry)
+            
+            if not self.__init:
+                self._parent.window().saved_state_changed.emit(True)
+                
+                self.sync.queue_operation(
+                    self.sync.generate_action_name(self._parent.i_parent.name, "entry", "prefect", "duty", "delete"),
+                    self.entry.id,
+                    {
+                        "day": day,
+                        "index": index
+                    }
+                )
+        
+        return update, remove
+    
+    def _duty_entry(self, main_widget: KeyedListFlowWidget[int, EditableCancelableEntry], day: str, duty: Optional[str] = None):
+        duty_entry = EditableCancelableEntry(duty)
+        
+        update_option, remove_option = self._make_entry_action_funcs(main_widget, duty_entry, day)
+        
+        duty_entry.finished_editing_signal.connect(update_option)
+        duty_entry.deleted.connect(remove_option)
+        
+        if day not in self.duty_widgets:
+            self.duty_widgets[day] = []
+        
+        self.duty_widgets[day].append(duty_entry)
+        
+        return duty_entry
+    
+    def _make_add_duty_func(self, main_widget: KeyedListFlowWidget[int, EditableCancelableEntry], day: str):
+        def func():
+            if day not in self.entry.duties:
+                self.entry.duties[day] = []
+                self.duties_info.addWidget(day, LabeledField(day, KeyedListWidget()))
+            
+            self.entry.duties[day].append("")
+            
+            self._parent.add_duty_info(day, len(self.entry.duties[day]) - 1)
+            
+            entry = self._duty_entry(main_widget, day)
+            
+            main_widget.addWidget(len(self.entry.duties[day]) - 1, entry)
+            main_widget.scroll_to(main_widget.widgets[-1], 100)
+            entry.start_editing()
+            
+            if not self.__init:
+                self._parent.window().saved_state_changed.emit(True)
+                
+                self.sync.queue_operation(
+                    self.sync.generate_action_name(self._parent.i_parent.name, "entry", "prefect", "duty", "add"),
+                    self.entry.id,
+                    {
+                        "day": day
+                    }
+                )
+        
+        return func
 
 class ClassLevel_OccuranceEditor(BaseWidget):
     def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
@@ -1225,8 +1448,6 @@ class ClassLevel_ClassMaker(BaseScrollWidget):
                     }
                 )
         
-        update_option()
-        
         option.finished_editing_signal.connect(update_option)
         
         def remove_option():
@@ -1237,15 +1458,16 @@ class ClassLevel_ClassMaker(BaseScrollWidget):
             
             self.sub_class_list.popWidget(id)
             
-            self._parent.window().saved_state_changed.emit(True)
-            
-            self.sync.queue_operation(
-                self.sync.generate_action_name(self._parent.i_parent.name, "entry", "class", "delete"),
-                self.entry.id,
-                {
-                    "id": cls.id
-                }
-            )
+            if not self.__init:
+                self._parent.window().saved_state_changed.emit(True)
+                
+                self.sync.queue_operation(
+                    self.sync.generate_action_name(self._parent.i_parent.name, "entry", "class", "delete"),
+                    self.entry.id,
+                    {
+                        "id": cls.id
+                    }
+                )
         
         option.deleted.connect(remove_option)
         
@@ -1258,202 +1480,18 @@ class ClassLevel_ClassMaker(BaseScrollWidget):
             
             self._parent.add_sub_class_info(cls)
             
-            self._parent.window().saved_state_changed.emit(True)
-            
-            self.sync.queue_operation(
-                self.sync.generate_action_name(self._parent.i_parent.name, "entry", "class", "add"),
-                self.entry.id,
-                {
-                    "id": cls.id
-                }
-            )
-
-class Prefect_ClassSelector(BaseScrollWidget):
-    def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager):
-        super().__init__()
-        
-        self.setFixedSize(250, 200)
-        
-        self.id = id
-        self._parent = parent
-        self.entry = SCHOOL.prefects[self.id]
-        self.sync = sync
-        
-        self.widgets: dict[CLASS_ID, QRadioButton] = {}
-        
-        overflow_limit = 10
-        
-        col_widget_1 = BaseWidget()
-        col_widget_2 = BaseWidget()
-        
-        classes = [cls for cls_level in SCHOOL.class_levels.values() for cls in cls_level.classes.values()]
-        
-        for i, cls in enumerate(classes):
-            rb = QRadioButton(f"{cls.level.name.full()} {cls.name}")
-            rb.setChecked(bool(self.entry.cls and self.entry.cls.id == cls.id))
-            rb.clicked.connect(self._make_select_func(cls))
-            
-            if len(classes) < overflow_limit or (len(classes) < overflow_limit * 2 and (i + 1) // overflow_limit == 0) or (len(classes) >= overflow_limit * 2 and (i + 1) <= len(classes) / 2):
-                col_widget_1.addWidget(rb, alignment=Qt.AlignmentFlag.AlignCenter)
-            else:
-                col_widget_2.addWidget(rb, alignment=Qt.AlignmentFlag.AlignCenter)
-            
-            self.widgets[cls.id] = rb
-        
-        col_widget_1.addStretch()
-        col_widget_2.addStretch()
-        
-        main_widget = BaseWidget(QHBoxLayout)
-        
-        main_widget.addWidget(col_widget_1, stretch=5)
-        main_widget.addWidget(col_widget_2, stretch=5)
-        
-        self.addWidget(main_widget)
-    
-    def _make_select_func(self, cls: Class):
-        def func():
-            self.entry.cls = cls
-            
-            self._parent.set_class_label_text()
-            
-            self.sync.queue_operation(
-                self.sync.generate_action_name(self._parent.i_parent.name, "entry", "prefect", "class", "select"),
-                self.entry.id,
-                {
-                    "level-id": cls.level.id,
-                    "class-id": cls.id
-                }
-            )
-        
-        return func
-
-class Prefect_DutyAssigner(KeyedListScrollWidget[str, LabeledField[KeyedListFlowWidget[int, EditableCancelableEntry]]]):
-    def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager):
-        super().__init__()
-        
-        self.setFixedSize(650, 450)
-        self.setContentsMargins(10, 10, 10, 10)
-        
-        self.id = id
-        self._parent = parent
-        self.entry = SCHOOL.prefects[self.id]
-        self.sync = sync
-        
-        self.duty_widgets: dict[str, list[EditableCancelableEntry]] = {}
-        
-        if self.entry.cls:
-            for day in self.entry.cls.level.weekdays:
-                main_widget: KeyedListFlowWidget[int, EditableCancelableEntry] = KeyedListFlowWidget(4)
-                main_widget.setMinimumHeight(150)
-                main_widget.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+            if not self.__init:
+                self._parent.window().saved_state_changed.emit(True)
                 
-                day_widg = LabeledField(day, main_widget)
-                
-                add_duty_button = QPushButton("Add Duty")
-                add_duty_button.clicked.connect(self._make_add_duty_func(main_widget, day))
-                
-                day_widg.title_area.addWidget(add_duty_button)
-                
-                if day in self.entry.duties:
-                    for i, duty in enumerate(self.entry.duties[day]):
-                        main_widget.addWidget(i, self._duty_entry(main_widget, day, duty))
-                
-                self.addWidget(day, day_widg)
-            
-            self.addStretch()
+                self.sync.queue_operation(
+                    self.sync.generate_action_name(self._parent.i_parent.name, "entry", "class", "add"),
+                    self.entry.id,
+                    {
+                        "id": cls.id
+                    }
+                )
         
-        self.duties_info: KeyedListWidget[str, LabeledField[KeyedListWidget[int, QLabel]]] = self._parent.duties_info
-    
-    def _make_entry_action_funcs(self, main_widget: KeyedListFlowWidget[int, EditableCancelableEntry], entry: EditableCancelableEntry, day: str):
-        def update():
-            index = self.duty_widgets[day].index(entry)
-            
-            self.entry.duties[day][index] = entry.get_text()
-            self.duties_info.get(day).inner_widget.get(index).setText(self.entry.duties[day][index])
-            
-            self._parent.window().saved_state_changed.emit(True)
-            
-            self.sync.queue_operation(
-                self.sync.generate_action_name(self._parent.i_parent.name, "entry", "prefect", "duty", "update"),
-                self.entry.id,
-                {
-                    "day": day,
-                    "index": index,
-                    "text": entry.get_text()
-                }
-            )
-        
-        def remove():
-            index = self.duty_widgets[day].index(entry)
-            
-            self.entry.duties[day].pop(index)
-            self.duty_widgets[day].pop(index)
-            
-            self.duties_info.get(day).inner_widget.popWidget(index)
-            
-            if not self.entry.duties[day]:
-                self.entry.duties.pop(day)
-                self.duty_widgets.pop(day)
-                
-                self.duties_info.popWidget(day)
-            
-            main_widget.popWidget(index, entry)
-            
-            self._parent.window().saved_state_changed.emit(True)
-            
-            self.sync.queue_operation(
-                self.sync.generate_action_name(self._parent.i_parent.name, "entry", "prefect", "duty", "delete"),
-                self.entry.id,
-                {
-                    "day": day,
-                    "index": index
-                }
-            )
-        
-        return update, remove
-    
-    def _duty_entry(self, main_widget: KeyedListFlowWidget[int, EditableCancelableEntry], day: str, duty: Optional[str] = None):
-        duty_entry = EditableCancelableEntry(duty)
-        
-        update_option, remove_option = self._make_entry_action_funcs(main_widget, duty_entry, day)
-        
-        duty_entry.finished_editing_signal.connect(update_option)
-        duty_entry.deleted.connect(remove_option)
-        
-        if day not in self.duty_widgets:
-            self.duty_widgets[day] = []
-        
-        self.duty_widgets[day].append(duty_entry)
-        
-        return duty_entry
-    
-    def _make_add_duty_func(self, main_widget: KeyedListFlowWidget[int, EditableCancelableEntry], day: str):
-        def func():
-            if day not in self.entry.duties:
-                self.entry.duties[day] = []
-                self.duties_info.addWidget(day, LabeledField(day, KeyedListWidget()))
-            
-            self.entry.duties[day].append("")
-            
-            self._parent.add_duty_info(day, len(self.entry.duties[day]) - 1)
-            
-            entry = self._duty_entry(main_widget, day)
-            
-            main_widget.addWidget(len(self.entry.duties[day]) - 1, entry)
-            main_widget.scroll_to(main_widget.widgets[-1], 100)
-            entry.start_editing()
-            
-            self._parent.window().saved_state_changed.emit(True)    
-            
-            self.sync.queue_operation(
-                self.sync.generate_action_name(self._parent.i_parent.name, "entry", "prefect", "duty", "add"),
-                self.entry.id,
-                {
-                    "day": day
-                }
-            )
-        
-        return func
+        update_option()
 
 
 class _SubjectOccuranceEdit(BaseWidget):

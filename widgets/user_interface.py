@@ -732,7 +732,7 @@ class GeneralPeriodEditor(BaseWidget):
         self._window = window
         
         min_year = 1982
-        max_year = Period.str_to_period(time.ctime()).year + 200
+        max_year = Period.from_time_str(time.ctime()).year + 200
         
         self._default_min_period = Period(Time(0, 0, 1), "Monday", 1, "January", min_year - 1)
         self._default_max_period = Period(Time(23, 59, 59), "Monday", 1, "January", max_year + 1)
@@ -742,7 +742,7 @@ class GeneralPeriodEditor(BaseWidget):
         
         self.period = period
         if self.period is None:
-            self.period = Period.str_to_period(time.ctime())
+            self.period = Period.from_time_str(time.ctime())
             self.period.time = Time(0, 0, 0)
         
         self._prev_day_amt = self.period.in_days()

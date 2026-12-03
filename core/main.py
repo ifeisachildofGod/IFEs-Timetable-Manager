@@ -542,11 +542,12 @@ class Class:
         cls.timetable = Timetable.from_template(ttbl_template, cls, school)
         
         return cls
-class ClassLevelName(str):
-    def __init__(self, *args):
-        super().__init__()
-        
-        self.first = self
+@dataclass
+class ClassLevelName(Name):
+    first: str = ""
+    
+    def __repr__(self):
+        return self.first
     
     def full(self):
         return str(self)

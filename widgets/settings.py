@@ -20,19 +20,19 @@ _T = TypeVar("_T")
 
 
 class _Prefect_PostEditor(BaseSettingDialog):
-    def __init__(self, parent: StaffMainWidget, title: str, attendance_manager: AttendanceManager, post_cb: QComboBox):
+    def __init__(self, parent: StaffMainWidget, title: str, attendance_manager: AttendanceManager):
         super().__init__(title)
         
         self.setFixedSize(650, 450)
         
         self.__init = True
         
-        self.post_cb = post_cb
+        self.post_cb: Optional[QComboBox] = None
         self.attendance_manager = attendance_manager
         
         self.i_parent = parent
         
-        self.post_widgets = []
+        self.post_entries: dict[ID, EditableCancelableEntry] = {}
         
         self.main_widget = BaseFlowGridWidget(4)
         self.main_widget.setVerticalSpacing(4)
@@ -54,31 +54,43 @@ class _Prefect_PostEditor(BaseSettingDialog):
         def update():
             post = SCHOOL.posts[id] = entry.get_text()
             
-            index = self.post_cb.count() - 1
-            curr_index = self.post_cb.currentIndex()
-            
-            for i in range(self.post_cb.count()):
-                if self.post_cb.itemData(i) == id:
-                    self.post_cb.removeItem(i)
-                    
-                    index = i
-                    
-                    break
-            
-            self.post_cb.insertItem(index, post, userData=id)
-            
-            if index == curr_index:
-                self.post_cb.setCurrentIndex(index)
-            
-            self.i_parent.window().saved_state_changed.emit(True)
+            if self.post_cb is not None:
+                index = self.post_cb.count() - 1
+                curr_index = self.post_cb.currentIndex()
+                
+                for i in range(self.post_cb.count()):
+                    if self.post_cb.itemData(i) == id:
+                        self.post_cb.removeItem(i)
+                        
+                        index = i
+                        
+                        break
+                
+                self.post_cb.insertItem(index, post, userData=id)
+                
+                if index == curr_index:
+                    self.post_cb.setCurrentIndex(index)
+                
+            if not self.__init:
+                self.i_parent.window().saved_state_changed.emit(True)
+                
+                self.i_parent.sync.queue_operation(
+                    self.sync.generate_action_name(self.i_parent.name, "post", "update"),
+                    self.entry.id,
+                    {
+                        "id": id,
+                        "text": entry.get_text()
+                    }
+                )
         
         def remove():
             SCHOOL.posts.pop(id)
+            self.post_entries.pop(id)
             
             self.main_widget.removeWidget(entry)
             entry.deleteLater()
             
-            for prefect_id, prefect in SCHOOL.prefects.items():
+            for prefect in SCHOOL.prefects.values():
                 if id == prefect.post_id:
                     prefect.post_id = None
             
@@ -93,12 +105,21 @@ class _Prefect_PostEditor(BaseSettingDialog):
                     
                     break
             
-            self.i_parent.window().saved_state_changed.emit(True)
+            if not self.__init:
+                self.i_parent.window().saved_state_changed.emit(True)
+                
+                self.i_parent.sync.queue_operation(
+                    self.sync.generate_action_name(self.i_parent.name, "post", "delete"),
+                    self.entry.id,
+                    {
+                        "id": id
+                    }
+                )
         
         return update, remove
     
     def add_post(self, post_id: Optional[ID]):
-        p_id = post_id or NEW_ID()
+        p_id = post_id or ID(uuid4())
         
         if p_id not in SCHOOL.posts:
             SCHOOL.posts[p_id] = ""
@@ -113,12 +134,21 @@ class _Prefect_PostEditor(BaseSettingDialog):
         post_entry.deleted.connect(remove_option)
         
         self.main_widget.addWidget(post_entry)
+        self.post_entries[p_id] = post_entry
         
         if post_id is None:
             post_entry.start_editing()
         
         if not self.__init:
             self.i_parent.window().saved_state_changed.emit(True)
+            
+            self.i_parent.sync.queue_operation(
+                self.sync.generate_action_name(self.i_parent.name, "post", "add"),
+                self.entry.id,
+                {
+                    "id": p_id
+                }
+            )
 
 
 class _Staff_CardScanScreen(BaseWidget):
@@ -127,6 +157,8 @@ class _Staff_CardScanScreen(BaseWidget):
     
     def __init__(self, entry: _T, parent: StaffSettingEntry, comm_system: BaseCommSystem):
         super().__init__()
+        
+        self.__init = True
         
         GLOBAL_VARS.STAFF_IUD_REGISTRATION_ACTIVE = True
         
@@ -180,6 +212,8 @@ class _Staff_CardScanScreen(BaseWidget):
             if opt_info is not None:
                 btn, _ = opt_info
                 btn.clicked.connect(self.clean_up)
+        
+        self.__init = False
     
     def _deactivate_just_scanned(self):
         self.just_scanned = False
@@ -228,14 +262,26 @@ class _Staff_CardScanScreen(BaseWidget):
                     
                     return
             
-            self.entry.IUD = ID(iud)
-            self.iud_changed.emit(self.entry.IUD)
+            self.set_iud(iud)
             
             self.is_iud_changed = True
             self.go_back()
             self.is_iud_changed = False
-            
+    
+    def set_iud(self, iud: str):
+        self.entry.IUD = ID(iud)
+        self.iud_changed.emit(self.entry.IUD)
+        
+        if not self.__init:
             self.window().saved_state_changed.emit(True)
+            
+            self._parent.sync.queue_operation(
+                self._parent.sync.generate_action_name(self._parent.i_parent.name, "entry", "iud", "update"),
+                self.entry.id,
+                {
+                    "iud": iud
+                }
+            )
 
 class StaffSettingEntry[_T](BaseSettingEntry[_T]):
     class Staff_ProfileImageSelector(BaseWidget):
@@ -278,6 +324,8 @@ class StaffSettingEntry[_T](BaseSettingEntry[_T]):
         def __init__(self, entry: Staff, entry_parent: StaffSettingEntry[_T]):
             super().__init__()
             
+            self.__init = True
+            
             self.entry = entry
             self.entry_parent = entry_parent
             
@@ -306,6 +354,8 @@ class StaffSettingEntry[_T](BaseSettingEntry[_T]):
             self.addWidget(self.select_image_pb)
             
             self.set_image_path(self.entry.img_path)
+            
+            self.__init = False
         
         def are_images_same(self, path1: str, path2: str) -> bool:
             img1 = QImage(path1)
@@ -324,12 +374,12 @@ class StaffSettingEntry[_T](BaseSettingEntry[_T]):
                 self.window().saved_state_changed.emit(True)
         
         def set_image_path(self, file_path: Optional[str]):
-            default_path = f"{self.entry_parent.root_profile_pic_path}/default.svg"
+            default_path = f"{self.entry_parent.i_parent.ROOT_GENERAL_PROFILE_PATH}/default.svg"
             f_path = file_path or default_path
             
-            root_path = f"{self.entry_parent.root_profile_pic_path}/{self.entry_parent.project_path_identifier()}"
+            root_path = self.entry_parent.i_parent.root_profile_image_path()
             
-            d_path_w_ext = f"{root_path}/{self.entry.id}"
+            d_path_w_ext = f"{root_path.as_posix()}/{self.entry.id}"
             
             if not os.path.exists(root_path):
                 os.mkdir(root_path)
@@ -354,6 +404,17 @@ class StaffSettingEntry[_T](BaseSettingEntry[_T]):
             
             if src.as_posix() != Path(default_path).as_posix() and self.entry.img_path != str_dest:
                 self.entry.img_path = str_dest
+                
+                if not self.__init:
+                    self.entry_parent.window().saved_state_changed.emit(True)
+                    
+                    self.entry_parent.sync.queue_operation(
+                        self.entry_parent.sync.generate_action_name(self.entry_parent.i_parent.name, "entry", "image", "update"),
+                        self.entry.id,
+                        {
+                            "path": str_dest
+                        }
+                    )
             
             self.image.setImage(str_dest)
             
@@ -365,7 +426,7 @@ class StaffSettingEntry[_T](BaseSettingEntry[_T]):
     
     def __init__(
         self,
-        i_parent: BaseSettingWidget[_T],
+        i_parent: StaffMainWidget,
         general_entry_name: str,
         extended_placeholders: list[str],
         custom_settings_format: list[tuple[str, tuple[type[BaseWidget], tuple, Qt.AlignmentFlag] | tuple[QWidget, Qt.AlignmentFlag]]],
@@ -376,12 +437,13 @@ class StaffSettingEntry[_T](BaseSettingEntry[_T]):
         id: Optional[ID] =  None
     ):
         
-        self.card_scan_screen = None
+        self.card_scan_screen: Optional[_Staff_CardScanScreen] = None
         
         self.attendance_manager = attendance_manager
         
         super().__init__(i_parent, general_entry_name, extended_placeholders, custom_settings_format, entry, sync, stack, id)
-
+        
+        self.i_parent = i_parent
         self.comm_system: BaseCommSystem = self.i_parent._window.comm_system
         
         self.root_profile_pic_path = "src/images/profile"
@@ -399,9 +461,33 @@ class StaffSettingEntry[_T](BaseSettingEntry[_T]):
         
         self.info_widget.insertWidget(0, w, alignment=Qt.AlignmentFlag.AlignCenter)
     
-    @staticmethod
-    def project_path_identifier():
-        return other_p_path[-2].strip() if (other_p_path := next((p.img_path.split("\\") for p in list(SCHOOL.teachers.values()) + list(SCHOOL.prefects.values()) if p.img_path is not None), None)) else str(id(SCHOOL))
+    def sync_reload(self, action, data):
+        super().sync_reload(action, data)
+        
+        match action:
+            case "image-update":
+                path: str = data["path"]
+                
+                if self.settings_screen is None:
+                    self.entry.img_path = path
+                    
+                    self.profile_image.setImage(path)
+                    self.info_widget.getChildren()[0].setVisible(True)
+                else:
+                    image_selector = self.settings_screen.profile_image_selector
+                    
+                    image_selector.__init = True
+                    image_selector.set_image_path(path)
+                    image_selector.__init = False
+            case "iud-update":
+                iud: str = data["iud"]
+                
+                if self.card_scan_screen is None:
+                    self.entry.IUD = ID(iud)
+                else:
+                    self.card_scan_screen.__init = True
+                    self.card_scan_screen.set_iud(iud)
+                    self.card_scan_screen.__init = False
     
     def open_settings(self):
         settings_screen = super().open_settings()
@@ -425,8 +511,10 @@ class StaffSettingEntry[_T](BaseSettingEntry[_T]):
         iud_set_btn = QPushButton(f"Set {self.general_entry_name} IUD")
         iud_set_btn.clicked.connect(open_card_scan)
         
+        settings_screen.profile_image_selector = self.Staff_ProfileImageSelector(self.entry, self)
+        
         settings_screen.top_widget.addWidget(iud_set_btn)
-        settings_screen.header_widget.insertWidget(0, self.Staff_ProfileImageSelector(self.entry, self), alignment=Qt.AlignmentFlag.AlignCenter)
+        settings_screen.header_widget.insertWidget(0, settings_screen.profile_image_selector, alignment=Qt.AlignmentFlag.AlignCenter)
         
         return settings_screen
     
@@ -452,18 +540,19 @@ class StaffSettingEntry[_T](BaseSettingEntry[_T]):
         return f"{self.entry.name.full().strip()}{f" ({self.entry.name.abbrev})" if self.entry.name.abbrev is not None and self.entry.name.abbrev.strip() else ""}"
     
     def simple_name_changed(self, text, extended_line_edits):
-        full_name_e = extended_line_edits[0]
-        full_name_e.setText(text)
-        
         if extended_line_edits:
-            for le in extended_line_edits[1:]:
-                le.blockSignals(True)
-                le.setText("")
-                le.blockSignals(False)
-        
-        self.entry.name.second = None
-        self.entry.name.third = None
-        self.entry.name.abbrev = None
+            full_name_e = extended_line_edits[0]
+            full_name_e.setText(text)
+            
+            if extended_line_edits:
+                for le in extended_line_edits[1:]:
+                    le.blockSignals(True)
+                    le.setText("")
+                    le.blockSignals(False)
+            
+            self.entry.name.second = None
+            self.entry.name.third = None
+            self.entry.name.abbrev = None
     
     def extended_name_changed(self, index, text, simple_line_edit):
         match index:
@@ -505,7 +594,7 @@ class StaffSettingEntry[_T](BaseSettingEntry[_T]):
                         self.settings_screen.status_widget.addMessage(Status.WARN, key, f"Abbreviation is empty")
     
     def delete(self):
-        project_root_path = Path(f"{self.root_profile_pic_path}/{self.project_path_identifier()}")
+        project_root_path = self.i_parent.root_profile_image_path()
         
         for path in list(project_root_path.glob(f"{self.entry.id}.*")):
             self.i_parent._window.volatile_paths.append(path)
@@ -514,8 +603,6 @@ class StaffSettingEntry[_T](BaseSettingEntry[_T]):
 
 
 class SubjectsSettingEntry(BaseSettingEntry[Subject]):
-    entry_type = Subject
-    
     def __init__(self, parent: SubjectsMainWidget, entry, timetable_editor: SchoolTimetableEditor, attendance_manager: AttendanceManager, sync: SyncManager, stack: QStackedWidget, id: Optional[ID] =  None):
         self.timetable_editor = timetable_editor
         self.attendance_manager = attendance_manager
@@ -550,7 +637,7 @@ class SubjectsSettingEntry(BaseSettingEntry[Subject]):
             self.add_class_info(cls)
     
     def sync_reload(self, action, subject_id, data):
-        super().sync_reload(action, subject_id, data)
+        super().sync_reload(action, data)
         
         subject = SCHOOL.subjects[ID(subject_id)]
         
@@ -568,7 +655,9 @@ class SubjectsSettingEntry(BaseSettingEntry[Subject]):
                     sl_widget = subject_sl.widgets[subject_id]
                     
                     if isinstance(sl_widget, SL_UnSelectedWidget):
+                        subject_sl.__init = True
                         sl_widget.click()
+                        subject_sl.__init = False
             case "subject-teacher-deselect":
                 teacher = SCHOOL.teachers[ID(data["id"])]
                 
@@ -582,20 +671,24 @@ class SubjectsSettingEntry(BaseSettingEntry[Subject]):
                     sl_widget = subject_sl.widgets[subject_id]
                     
                     if isinstance(sl_widget, SL_SelectedWidget):
+                        subject_sl.__init = True
                         sl_widget.click()
+                        subject_sl.__init = False
             case "subject-class-select":
-                    class_level = SCHOOL.class_levels[ID(data["level-id"])]
-                    cls = class_level.classes[CLASS_ID(data["class-id"])]
+                class_level = SCHOOL.class_levels[ID(data["level-id"])]
+                cls = class_level.classes[CLASS_ID(data["class-id"])]
+                
+                if self.settings_screen is None:
+                    assign_subject_class(subject, cls, self.timetable_editor)
+                    self.add_class_info(cls)
+                else:
+                    subject_dp: Subject_DropdownCheckBoxes = self.settings_screen.custom_settings_widgets["Classes offering this subject"]
+                    dp_cb_widget = subject_dp.get(class_level.id).widget.get(cls.id)
                     
-                    if self.settings_screen is None:
-                        assign_subject_class(subject, cls, self.timetable_editor)
-                        self.add_class_info(cls)
-                    else:
-                        subject_dp: Subject_DropdownCheckBoxes = self.settings_screen.custom_settings_widgets["Classes offering this subject"]
-                        dp_cb_widget = subject_dp.get(class_level.id).widget.get(cls.id)
-                        
-                        if dp_cb_widget.checkbox.isChecked():
-                            dp_cb_widget.checkbox.click()
+                    if dp_cb_widget.checkbox.isChecked():
+                        subject_dp.__init = True
+                        dp_cb_widget.checkbox.click()
+                        subject_dp.__init = False
             case "subject-class-deselect":
                 class_level = SCHOOL.class_levels[ID(data["level-id"])]
                 cls = class_level.classes[CLASS_ID(data["class-id"])]
@@ -608,7 +701,9 @@ class SubjectsSettingEntry(BaseSettingEntry[Subject]):
                     dp_cb_widget = subject_dp.get(class_level.id).widget.get(cls.id)
                     
                     if not dp_cb_widget.checkbox.isChecked():
+                        subject_dp.__init = True
                         dp_cb_widget.checkbox.click()
+                        subject_dp.__init = False
     
     def add_teacher_info(self, teacher: Teacher):
         def last_func(subj_t_sl: Subject_SelectionList):
@@ -691,8 +786,6 @@ class SubjectsSettingEntry(BaseSettingEntry[Subject]):
         subject_name_update(self.id, self.timetable_editor, self.i_parent)
 
 class CombinedSubjectsSettingEntry(BaseSettingEntry[CombinedSubject]):
-    entry_type = CombinedSubject
-    
     def __init__(self, parent: SubjectsMainWidget, entry, timetable_editor: SchoolTimetableEditor, attendance_manager: AttendanceManager, sync: SyncManager, stack: QStackedWidget, id: Optional[ID] =  None):
         self.timetable_editor = timetable_editor
         self.attendance_manager = attendance_manager
@@ -732,7 +825,7 @@ class CombinedSubjectsSettingEntry(BaseSettingEntry[CombinedSubject]):
                     self.add_subject_offering_class_info(subject, cls)
     
     def sync_reload(self, action, c_subject_id, data):
-        super().sync_reload(action, c_subject_id, data)
+        super().sync_reload(action, data)
         
         c_subject = SCHOOL.subjects[ID(c_subject_id)]
         
@@ -748,7 +841,9 @@ class CombinedSubjectsSettingEntry(BaseSettingEntry[CombinedSubject]):
                     sl_widget = subject_sl.widgets[subject.id]
                     
                     if isinstance(sl_widget, SL_UnSelectedWidget):
+                        subject_sl.__init = True
                         sl_widget.click()
+                        subject_sl.__init = False
             case "combinedSubject-subject-deselect":
                 subject = SCHOOL.subjects[ID(data["subject-id"])]
                 
@@ -760,21 +855,25 @@ class CombinedSubjectsSettingEntry(BaseSettingEntry[CombinedSubject]):
                     sl_widget = c_subject_sl.widgets[subject.id]
                     
                     if isinstance(sl_widget, SL_SelectedWidget):
+                        c_subject_sl.__init = True
                         sl_widget.click()
+                        c_subject_sl.__init = False
             case "combinedSubject-class-select":
-                    subject = SCHOOL.subjects[ID(data["subject-id"])]
-                    class_level = SCHOOL.class_levels[ID(data["level-id"])]
-                    cls = class_level.classes[CLASS_ID(data["class-id"])]
+                subject = SCHOOL.subjects[ID(data["subject-id"])]
+                class_level = SCHOOL.class_levels[ID(data["level-id"])]
+                cls = class_level.classes[CLASS_ID(data["class-id"])]
+                
+                if self.settings_screen is None:
+                    assign_combined_subject_sub_subject_class(c_subject, subject.id, cls, self.timetable_editor)
+                    self.add_subject_offering_class_info(subject, cls)
+                else:
+                    c_subject_dp: CombinedSubject_DropdownCheckBoxes = self.settings_screen.custom_settings_widgets["Classes offering this combined subject"]
+                    dp_cb_widget = c_subject_dp.get(subject.id).widget.get(class_level.id).widget.get(cls.id)
                     
-                    if self.settings_screen is None:
-                        assign_combined_subject_sub_subject_class(c_subject, subject.id, cls, self.timetable_editor)
-                        self.add_subject_offering_class_info(subject, cls)
-                    else:
-                        c_subject_dp: CombinedSubject_DropdownCheckBoxes = self.settings_screen.custom_settings_widgets["Classes offering this combined subject"]
-                        dp_cb_widget = c_subject_dp.get(subject.id).widget.get(class_level.id).widget.get(cls.id)
-                        
-                        if dp_cb_widget.checkbox.isChecked():
-                            dp_cb_widget.checkbox.click()
+                    if dp_cb_widget.checkbox.isChecked():
+                        c_subject_dp.__init = True
+                        dp_cb_widget.checkbox.click()
+                        c_subject_dp.__init = False
             case "combinedSubject-class-deselect":
                 subject = SCHOOL.subjects[ID(data["subject-id"])]
                 class_level = SCHOOL.class_levels[ID(data["level-id"])]
@@ -788,7 +887,9 @@ class CombinedSubjectsSettingEntry(BaseSettingEntry[CombinedSubject]):
                     dp_cb_widget = c_subject_dp.get(subject.id).widget.get(class_level.id).widget.get(cls.id)
                     
                     if not dp_cb_widget.checkbox.isChecked():
+                        c_subject_dp.__init = True
                         dp_cb_widget.checkbox.click()
+                        c_subject_dp.__init = False
     
     def add_child_subject_info(self, subject: Subject):
         def last_func(cs_sl: CombinedSubject_SelectionList):
@@ -855,8 +956,6 @@ class CombinedSubjectsSettingEntry(BaseSettingEntry[CombinedSubject]):
         combined_subject_name_update(self.id, self.timetable_editor, self)
 
 class TeachersSettingEntry(StaffSettingEntry[Teacher]):
-    entry_type = Teacher
-    
     def __init__(self, parent: StaffMainWidget, entry: Optional[Teacher], timetable_editor: SchoolTimetableEditor, attendance_manager: AttendanceManager, class_attendance_signal: pyBoundSignal, sync: SyncManager, stack: QStackedWidget, id: Optional[ID] =  None):
         self.timetable_editor = timetable_editor
         self.class_attendance_signal = class_attendance_signal
@@ -900,7 +999,7 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
         self.class_attendance_signal.connect(self.add_teacher_class_attendance)
     
     def sync_reload(self, action, teacher_id, data):
-        super().sync_reload(action, teacher_id, data)
+        super().sync_reload(action, data)
         
         teacher = SCHOOL.teachers[ID(teacher_id)]
         
@@ -916,7 +1015,9 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
                     sl_widget = subject_sl.widgets[subject.id]
                     
                     if isinstance(sl_widget, SL_UnSelectedWidget):
+                        subject_sl.__init = True
                         sl_widget.click()
+                        subject_sl.__init = False
             case "teacher-subject-deselect":
                 subject = SCHOOL.subjects[ID(data["subject-id"])]
                 
@@ -928,7 +1029,9 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
                     sl_widget = subject_sl.widgets[subject.id]
                     
                     if isinstance(sl_widget, SL_SelectedWidget):
+                        subject_sl.__init = True
                         sl_widget.click()
+                        subject_sl.__init = False
             case "teacher-class-select":
                     subject = SCHOOL.subjects[ID(data["subject-id"])]
                     class_level = SCHOOL.class_levels[ID(data["level-id"])]
@@ -942,7 +1045,9 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
                         dp_cb_widget = teacher_dp.get(subject.id).widget.get(class_level.id).widget.get(cls.id)
                         
                         if dp_cb_widget.checkbox.isChecked():
+                            teacher_dp.__init = True
                             dp_cb_widget.checkbox.click()
+                            teacher_dp.__init = False
             case "teacher-class-deselect":
                 subject = SCHOOL.subjects[ID(data["subject-id"])]
                 class_level = SCHOOL.class_levels[ID(data["level-id"])]
@@ -956,7 +1061,9 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
                     dp_cb_widget = teacher_dp.get(subject.id).widget.get(class_level.id).widget.get(cls.id)
                     
                     if not dp_cb_widget.checkbox.isChecked():
+                        teacher_dp.__init = True
                         dp_cb_widget.checkbox.click()
+                        teacher_dp.__init = False
     
     def _get_class_attendance_check_states(self, period: Period, break_period: int, previous_entry: AttendanceEntry, time_setting: TimetableTime, time_stamps: list[Time]):
         total_duration = period.time.in_minutes() - time_setting.start_time.in_minutes()
@@ -1045,7 +1152,7 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
         if iud != self.entry.IUD:
             return
         
-        period = Period.str_to_period(period_str)
+        period = Period.from_time_str(period_str)
         previous_entry = next((entry for entry in sorted(self.entry.class_attendance, key=lambda e: period.in_minutes() - e.period.in_minutes()) if period.time.in_minutes() > entry.period.time.in_minutes() and period.day == entry.period.day and period.date == entry.period.date and period.month == entry.period.month and period.year == entry.period.year), None)
         
         s_period_index = None
@@ -1321,9 +1428,7 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
         teacher_name_update(self.id, self.timetable_editor)
 
 class PrefectsSettingEntry(StaffSettingEntry[Prefect]):
-    entry_type = Prefect
-    
-    def __init__(self, parent: StaffMainWidget, entry: Optional[Prefect], attendance_manager: AttendanceManager, sync: SyncManager, stack: QStackedWidget, id: Optional[ID] =  None):
+    def __init__(self, parent: StaffMainWidget, entry: Optional[Prefect], attendance_manager: AttendanceManager, post_editor: _Prefect_PostEditor, sync: SyncManager, stack: QStackedWidget, id: Optional[ID] =  None):
         super().__init__(
             parent,
             "Prefect",
@@ -1341,6 +1446,7 @@ class PrefectsSettingEntry(StaffSettingEntry[Prefect]):
             attendance_manager,
             id
         )
+        self.post_editor = post_editor
         
         self.addProperty("class", "PrefectSettingsEntry")
         
@@ -1372,7 +1478,7 @@ class PrefectsSettingEntry(StaffSettingEntry[Prefect]):
                 self.add_duty_info(day, i)
     
     def sync_reload(self, action, _, data):
-        super().sync_reload(action, _, data)
+        super().sync_reload(action, data)
         
         match action:
             case "prefect-class-select":
@@ -1391,14 +1497,71 @@ class PrefectsSettingEntry(StaffSettingEntry[Prefect]):
                     cs_widget = prefect_cs.widgets[cls.id]
                     
                     if not cs_widget.isChecked():
+                        prefect_cs.__init = True
                         cs_widget.click()
+                        prefect_cs.__init = False
             case "prefect-post-select":
                 if self.settings_screen is None:
                     self._post_changed_func(ID(data["id"]))
                 else:
                     post_cb: QComboBox = self.settings_screen.custom_settings_widgets["Select Post"]
                     
+                    self.__init = True
                     post_cb.setCurrentIndex(next(i for i in range(post_cb.count()) if ID(data["id"]) == post_cb.itemData(i)))
+                    self.__init = False
+            case "prefect-duty-add":
+                day = data["day"]
+                
+                if self.settings_screen is None:
+                    if day not in self.entry.duties:
+                        self.entry.duties[day] = []
+                    
+                    self.entry.duties[day].append("")
+                    self.add_duty_info(day, len(self.entry.duties[day]) - 1)
+                else:
+                    prefect_da: Prefect_DutyAssigner = self.settings_screen.custom_settings_widgets["Set Duties"]
+                    add_button = prefect_da.get(day).title_area.getChildren(QPushButton)[0]
+                    
+                    prefect_da.__init = True
+                    add_button.click()
+                    prefect_da.__init = False
+            case "prefect-duty-delete":
+                day: str = data["day"]
+                index: int = data["index"]
+                
+                if self.settings_screen is None:
+                    self.entry.duties[day].pop(index)
+                    
+                    if not self.entry.duties[day]:
+                        self.entry.duties.pop(day)
+                    
+                    self.duties_info.popWidget(day, index)
+                else:
+                    prefect_da: Prefect_DutyAssigner = self.settings_screen.custom_settings_widgets["Set Duties"]
+                    
+                    prefect_da.__init = True
+                    prefect_da.duty_widgets[day][index].close_btn.click()
+                    prefect_da.__init = False
+            case "prefect-duty-update":
+                day: str = data["day"]
+                index: int = data["index"]
+                text: str = data["text"]
+                
+                if self.settings_screen is None:
+                    self.entry.duties[day][index] = text
+                    self.duties_info.get(day).inner_widget.get(index).setText(text)
+                else:
+                    prefect_da: Prefect_DutyAssigner = self.settings_screen.custom_settings_widgets["Set Duties"]
+                    duty_entry_widget = prefect_da.duty_widgets[day][index]
+                    
+                    prefect_da.__init = True
+                    orig_edit_state = duty_entry_widget.is_editing
+                    duty_entry_widget.is_editing = True
+                    duty_entry_widget.input.setText(text)
+                    duty_entry_widget.finish_editing()
+                    duty_entry_widget.is_editing = orig_edit_state
+                    duty_entry_widget.set_text(text)
+                    prefect_da.__init = False
     
     def add_duty_info(self, day: str, index: int):
         def f2(pref_da: Prefect_DutyAssigner):
@@ -1416,16 +1579,17 @@ class PrefectsSettingEntry(StaffSettingEntry[Prefect]):
         self.entry.post_id = post_id
         self.set_post_label_text()
         
-        self.i_parent.window().saved_state_changed.emit(True)
+        if not self.__init:
+            self.i_parent.window().saved_state_changed.emit(True)
         
-        self.sync.queue_operation(
-            self.sync.generate_action_name(self._parent.i_parent.name, "entry", "prefect", "post", "select"),
-            self.entry.id,
-            {
-                "id": post_id
-            }
-        )
-    
+            self.sync.queue_operation(
+                self.sync.generate_action_name(self._parent.i_parent.name, "entry", "prefect", "post", "select"),
+                self.entry.id,
+                {
+                    "id": post_id
+                }
+            )
+        
     def set_class_label_text(self):
         if self.entry.cls is not None:
             self.class_info_label.setText(f"{self.entry.cls.level.name.full()} {self.entry.cls.name}")
@@ -1591,13 +1755,12 @@ class PrefectsSettingEntry(StaffSettingEntry[Prefect]):
                 post_combobox.addItem(post, userData=p_id)
         
         post_combobox.addItem("None", userData=None)
-        
         post_combobox.setCurrentIndex(next(i for i in range(post_combobox.count()) if self.entry.post_id == post_combobox.itemData(i)))
         
-        post_editor = _Prefect_PostEditor(self, "Edit School Prefect Posts", self.attendance_manager, post_combobox)
+        self.post_editor.post_cb = post_combobox
         
         edit_posts_button = QPushButton("Edit Prefect Posts")
-        edit_posts_button.clicked.connect(lambda: post_editor.exec())
+        edit_posts_button.clicked.connect(lambda: self.post_editor.exec())
         
         if self.entry.post_id is not None:
             post_combobox.setCurrentText(SCHOOL.posts[self.entry.post_id])
@@ -1619,8 +1782,6 @@ class PrefectsSettingEntry(StaffSettingEntry[Prefect]):
         pass
 
 class ClassLevelsSettingEntry(BaseSettingEntry[ClassLevel]):
-    entry_type = ClassLevel
-    
     def __init__(self, parent: ClassLevelsMainWidget, entry, timetable_editor: SchoolTimetableEditor, sync: SyncManager, stack: QStackedWidget, id: Optional[ID] =  None):
         self.timetable_editor = timetable_editor
         
@@ -1653,7 +1814,7 @@ class ClassLevelsSettingEntry(BaseSettingEntry[ClassLevel]):
             self.add_subject_info(SCHOOL.subjects[s_id])
     
     def sync_reload(self, action, class_level_id, data):
-        super().sync_reload(action, class_level_id, data)
+        super().sync_reload(action, data)
         
         class_level = SCHOOL.class_levels[ID(class_level_id)]
         
@@ -1671,7 +1832,10 @@ class ClassLevelsSettingEntry(BaseSettingEntry[ClassLevel]):
                     self.add_sub_class_info(cls)
                 else:
                     c_level_cm: ClassLevel_ClassMaker = self.settings_screen.custom_settings_widgets["Create and edit the classes in this level"]
+                    
+                    c_level_cm.__init = True
                     c_level_cm.add_option(c_id, is_new=True)
+                    c_level_cm.__init = False
             case "class-delete":
                 c_id = CLASS_ID(data["id"])
                 c_id.class_level_id = class_level.id
@@ -1681,20 +1845,33 @@ class ClassLevelsSettingEntry(BaseSettingEntry[ClassLevel]):
                     self.sub_class_list.popWidget(c_id)
                 else:
                     c_level_cm: ClassLevel_ClassMaker = self.settings_screen.custom_settings_widgets["Create and edit the classes in this level"]
+                    
+                    c_level_cm.__init = True
                     c_level_cm.main_area.get(cls.id).close_btn.click()
+                    c_level_cm.__init = False
             case "class-name-edited":
+                text: str = data["text"]
+                
                 c_id = CLASS_ID(data["class-id"])
                 c_id.class_level_id = class_level.id
                 
                 if self.settings_screen is None:
+                    class_level.classes[c_id].name = text
                     class_name_update(c_id, self.timetable_editor)
-                    self.sub_class_list.get(c_id).setText(data["text"])
+                    
+                    self.sub_class_list.get(c_id).setText(text)
                 else:
                     c_level_cm: ClassLevel_ClassMaker = self.settings_screen.custom_settings_widgets["Create and edit the classes in this level"]
                     c_level_cm_widget = c_level_cm.main_area.get(c_id)
                     
-                    c_level_cm_widget.input.setText(data["text"])
-                    c_level_cm_widget.label.setText(data["text"])
+                    c_level_cm.__init = True
+                    orig_edit_state = c_level_cm_widget.is_editing
+                    c_level_cm_widget.is_editing = True
+                    c_level_cm_widget.input.setText(text)
+                    c_level_cm_widget.finish_editing()
+                    c_level_cm_widget.is_editing = orig_edit_state
+                    c_level_cm_widget.set_text(text)
+                    c_level_cm.__init = False
             case "subject-perDay-edited":
                 subject = SCHOOL.subjects[ID(data["subject-id"])]
                 
@@ -1708,7 +1885,10 @@ class ClassLevelsSettingEntry(BaseSettingEntry[ClassLevel]):
                     c_level_oe: ClassLevel_OccuranceEditor = self.settings_screen.custom_settings_widgets["Edit occurence of the subjects under this level during the week"]
                     
                     per_day, _ = c_level_oe.number_edits[subject.id]
+                    
+                    c_level_oe.__init = True
                     per_day.setNumber(data["value"])
+                    c_level_oe.__init = False
             case "subject-perWeek-edited":
                 subject = SCHOOL.subjects[ID(data["subject-id"])]
                 
@@ -1722,7 +1902,10 @@ class ClassLevelsSettingEntry(BaseSettingEntry[ClassLevel]):
                     c_level_oe: ClassLevel_OccuranceEditor = self.settings_screen.custom_settings_widgets["Edit occurence of the subjects under this level during the week"]
                     
                     _, per_week = c_level_oe.number_edits[subject.id]
+                    
+                    c_level_oe.__init = True
                     per_week.setNumber(data["value"])
+                    c_level_oe.__init = False
     
     def add_sub_class_info(self, cls: Class):
         def last_func(lvl_c_maker: ClassLevel_ClassMaker):
@@ -1770,13 +1953,13 @@ class ClassLevelsSettingEntry(BaseSettingEntry[ClassLevel]):
         return super().delete()
     
     def get_init_text(self):
-        return self.entry.name, None
+        return str(self.entry.name), None
     
     def get_repr_text(self):
         return self.entry.name.full()
     
     def simple_name_changed(self, text, _):
-        self.entry.name = ClassLevelName(text)
+        self.entry.name.first = text
         
         self.name_update()
 
@@ -1975,12 +2158,15 @@ class SubjectsMainWidget(BaseSettingWidget[Subject | CombinedSubject]):
 
 class StaffMainWidget(BaseSettingWidget[Teacher | Prefect]):
     class_attendance_signal = pySignal(list)
+    ROOT_GENERAL_PROFILE_PATH = "src/images/profile"
     
     def __init__(self, window: QMainWindow, timetable_editor: SchoolTimetableEditor, attendance_manager: AttendanceManager, page_tracker: list[QPushButton | BaseWidget], option_buttons: QPushButton, sync: SyncManager):
         self.timetable_editor = timetable_editor
         self.attendance_manager = attendance_manager
         
         super().__init__(["Teacher", "Prefect"], window, page_tracker, option_buttons, sync)
+        
+        self.post_editor = _Prefect_PostEditor(self, "Edit School Prefect Posts", self.attendance_manager)
         
         time_settings_widget = BaseWidget(QHBoxLayout)
         
@@ -1991,6 +2177,44 @@ class StaffMainWidget(BaseSettingWidget[Teacher | Prefect]):
         
         self.comm_system: BaseCommSystem = self._window.comm_system
         self.comm_system.set_data_point("TC ATT", self.class_attendance_signal)
+    
+    def sync_reload(self, action, id, data):
+        super().sync_reload(action, id, data)
+        
+        self.post_editor.__init = True
+        
+        match action:
+            case "post-add":
+                id: str = data["id"]
+                
+                self.post_editor.add_post(id)
+            case "post-delete":
+                id: str = data["id"]
+                
+                self.post_editor.post_entries[id].close_btn.click()
+            case "post-update":
+                id: str = data["id"]
+                
+                text: str = data["text"]
+                
+                entry_widget = self.post_editor.post_entries[id]
+                
+                orig_edit_state = entry_widget.is_editing
+                entry_widget.is_editing = True
+                entry_widget.input.setText(text)
+                entry_widget.finish_editing()
+                entry_widget.is_editing = orig_edit_state
+                entry_widget.set_text(text)
+        
+        self.post_editor.__init = False
+    
+    @staticmethod
+    def project_path_identifier():
+        return other_p_path[-2].strip() if (other_p_path := next((p.img_path.split("\\") for p in list(SCHOOL.teachers.values()) + list(SCHOOL.prefects.values()) if p.img_path is not None), None)) else str(id(SCHOOL))
+    
+    @staticmethod
+    def root_profile_image_path():
+        return Path(f"{StaffMainWidget.ROOT_GENERAL_PROFILE_PATH}/{StaffMainWidget.project_path_identifier()}")
     
     def enter_pressed(self, key: int, id: Optional[ID] = None):
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -2035,7 +2259,7 @@ class StaffMainWidget(BaseSettingWidget[Teacher | Prefect]):
                 params = self.timetable_editor, self.attendance_manager, self.class_attendance_signal
             case 1:
                 widget_type = PrefectsSettingEntry
-                params = self.attendance_manager,
+                params = self.attendance_manager, self.post_editor
         
         assert widget_type is not None and params is not None, f"Invalid button index: {button_index}"
         
@@ -2119,7 +2343,7 @@ class StaffMainWidget(BaseSettingWidget[Teacher | Prefect]):
             timeline_periods = timeline
             
             if timeline_periods is None:
-                timeline_periods = Period.str_to_period(time.ctime()), Period.str_to_period(time.ctime())
+                timeline_periods = Period.from_time_str(time.ctime()), Period.from_time_str(time.ctime())
                 staff_attendance_time_settings.timeline_dates.append(timeline_periods)
             
             widget = BaseWidget()

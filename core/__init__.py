@@ -5,6 +5,7 @@ from enum import Enum
 import random
 from dataclasses import dataclass
 from typing import Optional, TypeVar
+from uuid import uuid4
 
 from core.main import *
 from core.timing_and_timetable import *
@@ -382,7 +383,7 @@ def NEW_ID():
 
 def NEW_CLASS_ID(class_level_id: ID):
     SCHOOL.settings.ID_index += 1
-    _id = CLASS_ID(SCHOOL.settings.ID_index)
+    _id = CLASS_ID(uuid4())
     
     _id.class_level_id = class_level_id
     
