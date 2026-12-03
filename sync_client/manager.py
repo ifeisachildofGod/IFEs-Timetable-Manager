@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import traceback
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 from uuid import uuid4
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
@@ -13,7 +13,7 @@ from .worker import SyncWorker
 
 class SyncManager(QObject):
     records_changed = pyqtSignal()
-    sync_status_changed = pyqtSignal(str)
+    sync_status_changed = pyqtSignal(str, int)
     sync_error = pyqtSignal(str)
 
     def __init__(
@@ -39,14 +39,9 @@ class SyncManager(QObject):
         self._timer = QTimer(self)
         self._timer.setInterval(interval_ms)
         self._timer.timeout.connect(self.sync_now)
-        
-        self.queingBlocked = False
     
     def generate_action_name(self, primary: str, secondary: str, *extras: str):
         return f"{primary}-{secondary}-{"-".join(extras)}"
-    
-    def setBlockQueing(self, block: bool):
-        self.queingBlocked = block
     
     # --------------------------------------------------
     # Local operations
@@ -56,82 +51,50 @@ class SyncManager(QObject):
         self,
         action: str,
         record_id: str,
-        data: dict[str, Any] | None = None,
+        data: Optional[dict[str, Any]] = None,
     ):
         """
-        Queue any application-defined operation.
-
-        Examples:
-            add-subject-entry
-            remove-subject-entry
-            update-timetable
+        Queue any application-defined operation
         """
         
-        if not self.queingBlocked:
+        if not action:
+            raise ValueError("Action cannot be empty.")
+
+        if not record_id:
+            raise ValueError("record_id cannot be empty.")
+
+        operation = PendingOperation(
+            operation_id=str(uuid4()),
+            action=action,
+            record_id=str(record_id),
+            data=data or {},
+        )
+
+        self.state.pending_operations.append(operation)
+    
+    def update_operation(
+        self,
+        action: str,
+        record_id: str,
+        data: Optional[dict[str, Any]] = None
+    ):
+        """
+        Update any queued application-defined operation
+        """
+        
+        operation = next((op for op in self.state.pending_operations if op.action == action and op.record_id == str(record_id)), None)
+        
+        if operation is not None:
             if not action:
                 raise ValueError("Action cannot be empty.")
-
+            
             if not record_id:
                 raise ValueError("record_id cannot be empty.")
-
-            operation = PendingOperation(
-                operation_id=str(uuid4()),
-                action=action,
-                record_id=str(record_id),
-                data=data or {},
-            )
-
-            self.state.pending_operations.append(operation)
-
-        # Convenience methods for generic record operations
-
-        def add(self, record_id: str, data: dict[str, Any]):
-            record_id = str(record_id)
-
-            existing = self.state.records.get(record_id)
-
-            if existing and not existing.deleted:
-                raise ValueError(f"Record {record_id!r} already exists.")
-
-            self.state.records[record_id] = Record(
-                id=record_id,
-                data=dict(data),
-            )
-
-            self.queue_operation("upsert", record_id, dict(data))
-            self.records_changed.emit()
-
-    def update(self, record_id: str, changes: dict[str, Any]):
-        record = self.state.records.get(str(record_id))
-
-        if record is None or record.deleted:
-            raise KeyError(f"Record {record_id!r} does not exist.")
-
-        record.data.update(changes)
-
-        self.queue_operation(
-            "upsert",
-            str(record_id),
-            dict(record.data),
-        )
-
-        self.records_changed.emit()
-
-    def remove(self, record_id: str):
-        record = self.state.records.get(str(record_id))
-
-        if record is None or record.deleted:
-            return
-
-        record.deleted = True
-
-        self.queue_operation(
-            "delete",
-            str(record_id),
-        )
-
-        self.records_changed.emit()
-
+            
+            operation.data = data
+        else:
+            self.queue_operation(action, record_id, data)
+    
     # --------------------------------------------------
     # Synchronization
     # --------------------------------------------------
@@ -173,8 +136,7 @@ class SyncManager(QObject):
         worker.succeeded.connect(self._on_success)
         worker.failed.connect(self._on_failure)
         worker.finished.connect(self._on_finished)
-
-        self.sync_status_changed.emit("Synchronizing")
+        
         worker.start()
 
     def _on_success(self, result: dict[str, Any]):
@@ -210,7 +172,7 @@ class SyncManager(QObject):
             self.sync_error.emit(
                 f"Could not apply or store synchronized data: {exc}"
             )
-            self.sync_status_changed.emit("Synchronization processing failed")
+            self.sync_status_changed.emit("Synchronization processing failed", 2)
             traceback.print_exception(exc)
             return
 
@@ -221,11 +183,12 @@ class SyncManager(QObject):
 
         self.sync_status_changed.emit(
             "Synced" if pending_count == 0
-            else f"Synced; {pending_count} change(s) pending"
+            else f"Synced; {pending_count} change(s) pending",
+            0
         )
 
     def _on_failure(self, message: str):
-        self.sync_status_changed.emit("Offline / waiting to retry")
+        self.sync_status_changed.emit("Offline", 1)
         self.sync_error.emit(message)
 
     def _on_finished(self):

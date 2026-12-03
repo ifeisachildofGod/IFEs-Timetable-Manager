@@ -990,10 +990,10 @@ class StatusBar(BaseWidget):
         if key in self.statuses:
             self.remove(key)
     
-    def addMessage(self, msg_type: Status, key: str, message: str):
-        self.insertMessage(msg_type, len(self.statuses), key, message)
+    def addMessage(self, msg_type: Status, key: str, message: str, msec: Optional[int] = None):
+        self.insertMessage(msg_type, len(self.statuses), key, message, msec)
     
-    def insertMessage(self, msg_type: Status, index: int, key: str, message: str):
+    def insertMessage(self, msg_type: Status, index: int, key: str, message: str, msec: Optional[int] = None):
         match msg_type:
             case Status.MESSAGE:
                 self._insertMessage(index, key, message, "white")
@@ -1001,6 +1001,9 @@ class StatusBar(BaseWidget):
                 self._insertMessage(index, key, f"<i>{message}</i>", "yellow")
             case Status.ERROR:
                 self._insertMessage(index, key, f"<b>{message}</b>", "#ff3030")
+        
+        if msec is not None:
+            QTimer.singleShot(msec, lambda: self.removeLinient(key))
 
 class BaseSettingDialog(BaseDialogWidget):
     def __init__(self, title: str, widget_type: Optional[type[BaseWidget | BaseScrollWidget]] = None):

@@ -10,7 +10,7 @@ from uuid import uuid4
 from core.main import *
 from core.timing_and_timetable import *
 
-from sync.client.manager import SyncState, SyncManager, Record
+from sync_client import *
 
 _T = TypeVar("_T")
 

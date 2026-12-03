@@ -19,7 +19,7 @@ TITLE = "IFEs Timetable and Attendance Software Systems"
 VERSION = "0.1.0"
 
 SAVE_FILE = Path(__file__).with_name("example_state.json")
-API_URL = "http://127.0.0.1:8000"
+API_URL = "https://ifes-timetable-manager-sync-server.onrender.com/"
 API_KEY = "demo-key-change-me"
 
 def load_state() -> SyncState:
@@ -187,6 +187,7 @@ class Window(QMainWindow):
         sub_sidebar_widget.setContentsMargins(0, 0, 0, 0)
         
         # Create stacked widget for content
+        self.status_bar = StatusBar()
         self.stack = QStackedWidget()
         
         def reset(name: str):
@@ -249,8 +250,13 @@ class Window(QMainWindow):
         # main_sidebar_widget.addWidget(self.toggle_sidebar_button)
         
         # Add widgets to main layout
+        stack_background_container = BaseWidget()
+        
+        stack_background_container.addWidget(self.stack)
+        stack_background_container.addWidget(self.status_bar)
+        
         viewing_container.addWidget(main_sidebar_widget)
-        viewing_container.addWidget(self.stack)
+        viewing_container.addWidget(stack_background_container)
         
         self.go_back_action.setDisabled(True)
         self.title_bar.go_back_button.setDisabled(True)
@@ -274,6 +280,14 @@ class Window(QMainWindow):
         self.CMD_ACTIONS = self._get_cmd_actions()
         
         self.page_tracker[0].click()  # Start with the first page selected
+        
+        status_list = [Status.MESSAGE, Status.WARN, Status.ERROR]
+        
+        def sync_status_changed_func(msg: str, status_index: int):
+            self.status_bar.removeLinient("SyncStatusChanged")
+            self.status_bar.addMessage(status_list[status_index], "SyncStatusChanged", msg)
+        
+        self.sync.sync_status_changed.connect(sync_status_changed_func)
         
         self.sync.start()
     
@@ -394,8 +408,6 @@ class Window(QMainWindow):
             refresh_callback=self._sync_reload,
             parent=self,
         )
-        self.sync.sync_status_changed.connect(print)
-        self.sync.sync_error.connect(lambda msg: print(f"Sync Error: {msg}"))
     
     def _parse_string_arg(self, arg: str):
         # index = arg.find(":")
@@ -686,7 +698,8 @@ class Window(QMainWindow):
                 for path in root_path.glob("*"):
                     os.remove(path)
                 
-                os.rmdir(root_path)
+                if os.path.exists(root_path):
+                    os.rmdir(root_path)
     
     def make_option_button_func(self, name: str, index: int, custom_func: Optional[Callable[[str], None]]):
         def func():
