@@ -361,8 +361,8 @@ class MainTitleBar(CustomTitleBar):
         self.center_widget.insertWidget(0, self.go_back_button)
         self.center_widget.insertWidget(1, self.go_forward_button)
 
-class WidgetDropdown(BaseWidget):
-    def __init__(self, title: str, widget: BaseWidget | QWidget):
+class WidgetDropdown[_T](BaseWidget):
+    def __init__(self, title: str, widget: _T):
         super().__init__()
         
         self.widget = widget

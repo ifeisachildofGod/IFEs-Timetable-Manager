@@ -9,6 +9,7 @@ from typing import Optional, TypeVar
 from core.main import *
 from core.timing_and_timetable import *
 
+from sync.client.manager import SyncState, SyncManager, Record
 
 _T = TypeVar("_T")
 
@@ -175,6 +176,8 @@ class School:
         
         self.posts: dict[ID, str] = {}
         
+        self.sync_state = SyncState()
+        
         self.connection = ConnectionManager()
         
         assert \
@@ -198,6 +201,8 @@ class School:
         self.attendance.__dict__.update(school.attendance.__dict__)
         
         self.posts.update(school.posts)
+        
+        self.sync_state.__dict__.update(school.sync_state.__dict__)
     
     def detect_clashes(self):
         """

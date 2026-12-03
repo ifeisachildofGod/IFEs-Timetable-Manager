@@ -1,4 +1,4 @@
-import os, sys, math, time, json, numpy, pickle, asyncio
+import os, sys, math, time, json, numpy, pickle, asyncio, traceback
 from typing import Any, Callable, Optional, TypeVar
 
 from PyQt6.QtWidgets import (

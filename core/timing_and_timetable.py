@@ -49,6 +49,12 @@ class Time:
     def to_str(self):
         return f"{"0" if self.hour < 10 else ""}{self.hour}:{"0" if self.minute < 10 else ""}{self.minute}:{"0" if self.second < 10 else ""}{self.second}"
     
+    @staticmethod
+    def from_str(value: str):
+        hour, min, sec = value.split(":")
+        
+        return Time(int(hour), int(min), int(sec))
+    
     def normalize(self):
         min_add = self.hour % 1
         
@@ -186,6 +192,11 @@ class Period:
         year = int(year)
         
         return Period(Time.str_to_time(str_time), day, date, month, year)
+    
+    def from_str(value: str):
+        t, day, date, month, year = value.split()
+        
+        return Period(Time.from_str(t), day, int(date[:-2]), month, int(year))
     
     def to_str(self):
         return f"{self.time.to_str()} {self.day} {positionify(self.date)} {self.month} {self.year}"

@@ -1,11 +1,8 @@
-import json
+
 import math
 import random
 import importlib
-from typing import Any, TypeVar
 from dataclasses import dataclass
-
-from os import PathLike
 
 from core.timing_and_timetable import *
 
@@ -44,7 +41,6 @@ class ID(str):
     
     def __rsub__(self, other):
         return self.__sub__(other)
-
 class CLASS_ID(ID):
     def __init__(self, *args):
         super().__init__()
@@ -99,7 +95,7 @@ class Subject(Entry):
     name: SubjectName
     
     teacher: Optional["Teacher"]
-    classes: dict[ID, "Class"]
+    classes: dict[CLASS_ID, "Class"]
     
     def cls_name(self):
         return self.name.full() if len(self.name.full()) <= 15 else self.name.short()
@@ -137,7 +133,7 @@ class Subject(Entry):
         return f"{self.name.first}{f" ■ {self.name.abbrev}" if self.name.abbrev else ""} - {self.id}"
     
     @staticmethod
-    def from_template(template: str, school):
+    def from_template(template: str, _):
         if "-" in template:
             names, id = template.split("-")
         else:
@@ -289,7 +285,7 @@ class Staff(Entry):
             names, id = info_template_split
             iud, img_path = "", ""
         elif len(info_template_split) == 1:
-            id = info_template_split
+            id = info_template_split[0]
             names, iud, img_path = "", "", ""
         
         iud = iud.strip()
@@ -321,7 +317,7 @@ class Prefect(Staff):
         post_ids = list(school.posts)
         cls_lvl_ids = list(school.class_levels)
         
-        return f"({self.info_template()}): {post_ids.index(self.post_id) + 1} {cls_lvl_ids.index(self.cls.level.id) + 1}/{list(self.cls.level.classes).index(self.cls.id) + 1} ({" | ".join([f"{day} - {" ■ ".join(duties)}" for day, duties in self.duties.items()])})"
+        return f"({self.info_template()}): {post_ids.index(self.post_id) + 1 if self.post_id is not None else "_"} {f"{cls_lvl_ids.index(self.cls.level.id) + 1}/{list(self.cls.level.classes).index(self.cls.id) + 1}" if self.cls is not None else "_"} ({" | ".join([f"{day} - {" ■ ".join(duties)}" for day, duties in self.duties.items()])})"
     
     @staticmethod
     def from_template(template: str, school):
@@ -348,12 +344,27 @@ class Prefect(Staff):
             prefect_info[-1] += c
         
         post_index, cls_data, duties = prefect_info
-        if cls_data:
+        
+        if cls_data != "_":
             cls_level_index, cls_index = cls_data.split("/")
         else:
             cls_level_index, cls_index = None, None
         
-        return Prefect(id, name, iud, img_path, [], posts[int(post_index) - 1] if post_index else None, list(cls_levels[int(cls_level_index) - 1].classes.values())[int(cls_index) - 1] if cls_level_index else None, {v[0].strip(): v[1].strip().split("â–") for day_duties in duties.strip().removeprefix("(").removesuffix(")").split("|") if (v := day_duties.strip().split("-"))})
+        return Prefect(
+            id,
+            name,
+            iud,
+            img_path,
+            [],
+            posts[int(post_index) - 1] if post_index != "_" else None,
+            list(cls_levels[int(cls_level_index) - 1].classes.values())[int(cls_index) - 1] if cls_level_index else None,
+            {
+                v[0].strip(): v[1].strip().split("â–")
+                for day_duties in
+                duties.strip().removeprefix("(").removesuffix(")").strip().split("|")
+                if len(v := day_duties.strip().split("-")) == 2
+            }
+        )
 @dataclass
 class Teacher(Staff):
     subjects: dict[ID, Subject]
@@ -584,8 +595,9 @@ class ClassLevel(Entry):
         cls_level = ClassLevel(ID(id.strip()), ClassLevelName(name.strip()), {}, subjects_occurence, weekdays, int(period_amount.strip()), int(break_period.strip()))
         
         for cls_template in classes_template:
-            cls = Class.from_template(cls_template.strip(), cls_level, school)
-            cls_level.classes[cls.id] = cls
+            if cls_template.strip():
+                cls = Class.from_template(cls_template.strip(), cls_level, school)
+                cls_level.classes[cls.id] = cls
         
         for cls in cls_level.classes.values():
             for s_id, s in cls.subjects.items():

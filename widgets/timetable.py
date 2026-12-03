@@ -574,9 +574,10 @@ class CombinationEditor(BaseWidget):
             self.editor.window().saved_state_changed.emit(True)
 
 class DOTW_Editor(BaseDayOfTheWeekEditor):
-    def __init__(self, title: str, editor: "SchoolTimetableEditor", level_id: ID, selected_scope: Optional[list[tuple[str, tuple[Entry, int]]]] = None):
+    def __init__(self, title: str, editor: "SchoolTimetableEditor", level_id: ID, sync: SyncManager, selected_scope: Optional[list[tuple[str, tuple[Entry, int]]]] = None):
         self.editor = editor
         self.level_id = level_id
+        self.sync = sync
         
         super().__init__(editor, title, SCHOOL.class_levels[level_id].weekdays, selected_scope)
     
@@ -605,7 +606,7 @@ class DOTW_Editor(BaseDayOfTheWeekEditor):
                 lvl_weekdays.extend(list(ttbl.cls.timetable.table))
 
 class GeneralDOTW_Editor(BaseDayOfTheWeekEditor):
-    def __init__(self, editor: "SchoolTimetableEditor"):
+    def __init__(self, editor: "SchoolTimetableEditor", sync: SyncManager):
         self.editor = editor
         
         weekdays = sorted(
@@ -617,7 +618,7 @@ class GeneralDOTW_Editor(BaseDayOfTheWeekEditor):
             reverse=True
         )[0]
         
-        super().__init__(editor, "Select School Days of the Week", weekdays)
+        super().__init__(editor, "Select School Days of the Week", weekdays, sync)
     
     def _normalize(self, lvl_id: ID):
         for day in SCHOOL.class_levels[lvl_id].weekdays.copy():
@@ -811,7 +812,7 @@ class PeriodDurationEditor(BaseWidget):
 
 
 class TimetableSettings(BaseWidget):
-    def __init__(self, editor: 'SchoolTimetableEditor'):
+    def __init__(self, editor: 'SchoolTimetableEditor', sync: SyncManager):
         super().__init__(QHBoxLayout)
         
         self.__init = True
@@ -839,7 +840,7 @@ class TimetableSettings(BaseWidget):
         self.breakperiod_edit.setPlaceholderText("Break period")
         self.breakperiod_edit.textChanged.connect(self._set_break_periods)
         
-        g_dotw_editor = GeneralDOTW_Editor(self.editor)
+        g_dotw_editor = GeneralDOTW_Editor(self.editor, sync)
         
         # Settings Menu
         settings_menu_widget = BaseWidget()
@@ -1741,8 +1742,10 @@ class ClassTimetable(QTableWidget):
             label.update_info()
 
 class SchoolTimetableEditor(BaseWidget):
-    def __init__(self):
+    def __init__(self, sync: SyncManager):
         super().__init__()
+        
+        self.sync = sync
         
         self.setAcceptDrops(True)
         
@@ -1777,7 +1780,7 @@ class SchoolTimetableEditor(BaseWidget):
                 self.add_timetable_class(cls)
         
         # Create settings for timetables
-        self.settings_widget = TimetableSettings(self)
+        self.settings_widget = TimetableSettings(self, sync)
         
         self.addWidget(self.settings_widget)
         self.addWidget(self.scroll_widget)
@@ -2045,7 +2048,7 @@ class SchoolTimetableEditor(BaseWidget):
         breakperiod_edit.textChanged.connect(break_period_changed)
         
         dotw_button = QPushButton("Days of the week")
-        dotw_dialog = DOTW_Editor(f"Select the days of the week for {cls_level.name.full()}", self, cls_level.id)
+        dotw_dialog = DOTW_Editor(f"Select the days of the week for {cls_level.name.full()}", self, cls_level.id, self.sync)
         dotw_button.clicked.connect(lambda: dotw_dialog.exec())
         
         generate_button = QPushButton("Generate")

@@ -1,6 +1,5 @@
 import platform
 import subprocess
-import traceback
 
 import threading
 
@@ -12,8 +11,21 @@ from widgets.settings import SubjectsMainWidget, StaffMainWidget, ClassLevelsMai
 
 from AttendanceApp import AttendanceManager
 
+from pathlib import Path
+
+
+
 TITLE = "IFEs Timetable and Attendance Software Systems"
 VERSION = "0.1.0"
+
+SAVE_FILE = Path(__file__).with_name("example_state.json")
+API_URL = "http://127.0.0.1:8000"
+API_KEY = "demo-key-change-me"
+
+def load_state() -> SyncState:
+    if not SAVE_FILE.exists():
+        return SyncState()
+    return SyncState.from_dict(json.loads(SAVE_FILE.read_text(encoding="utf-8")))
 
 class CmdListener(QObject):
     command_recieved = pySignal(str)
@@ -146,11 +158,11 @@ class Window(QMainWindow):
         self.page_tracker = [subjects_btn]
         
         self.attendance_manager = AttendanceManager(self)
-        self.timetable_widget = SchoolTimetableEditor()
+        self.timetable_widget = SchoolTimetableEditor(self.sync)
         
-        self.subjects_widget = SubjectsMainWidget(self, self.timetable_widget, self.attendance_manager, self.page_tracker, subjects_btn)
-        self.staff_widget = StaffMainWidget(self, self.timetable_widget, self.attendance_manager, self.page_tracker, staff_btn)
-        self.classes_widget = ClassLevelsMainWidget(self, self.timetable_widget, self.page_tracker, class_levels_btn)
+        self.subjects_widget = SubjectsMainWidget(self, self.timetable_widget, self.attendance_manager, self.page_tracker, subjects_btn, self.sync)
+        self.staff_widget = StaffMainWidget(self, self.timetable_widget, self.attendance_manager, self.page_tracker, staff_btn, self.sync)
+        self.classes_widget = ClassLevelsMainWidget(self, self.timetable_widget, self.page_tracker, class_levels_btn, self.sync)
         
         self.attendance_manager.search_state_changed.connect(lambda v: self.title_bar.search_bar.setDisabled(not v))
         self.attendance_manager.search_state_changed.connect(lambda v: self.title_bar.search_bar.setPrompt(f"Search {v}") if v else self.title_bar.search_bar.setPrompt(None))
@@ -230,6 +242,8 @@ class Window(QMainWindow):
             else:
                 sub_sidebar_widget.addStretch()
         
+        self.option_name_mapping = {v[0].text().lower(): v[1][0] for v in self.option_buttons if v}
+        
         # Add sub sidebar widgets to main sidebar layout
         main_sidebar_widget.addWidget(sub_sidebar_widget)
         # main_sidebar_widget.addWidget(self.toggle_sidebar_button)
@@ -260,6 +274,21 @@ class Window(QMainWindow):
         self.CMD_ACTIONS = self._get_cmd_actions()
         
         self.page_tracker[0].click()  # Start with the first page selected
+        
+        self.sync.start()
+    
+    def _sync_reload(self, changes: list[dict]):
+        for change in changes:
+            action = change["action"]
+            record_id = change["record_id"]
+            data = change.get("data")
+            
+            action_cls, action_sub_cls, *remainder = action.split("-")
+            
+            if action_sub_cls == "main":
+                self.option_name_mapping[action_cls.lower()].sync_reload("-".join(remainder), record_id, data)
+            elif action_sub_cls == "entry":
+                self.option_name_mapping[action_cls.lower()].widgets[ID(record_id)].sync_reload("-".join(remainder), record_id, data)
     
     def _file_init(self, index: int, arg: str):
         if index == 0:
@@ -352,6 +381,16 @@ class Window(QMainWindow):
         
         self.export_editor._init(self.file)
         self.file.set_callbacks(self.save_callback, self.open_callback, self.export_editor.export_callback)
+        
+        self.sync = SyncManager(
+            state=SCHOOL.sync_state,
+            base_url=API_URL,
+            api_key=API_KEY,
+            refresh_callback=self._sync_reload,
+            parent=self,
+        )
+        self.sync.sync_status_changed.connect(print)
+        self.sync.sync_error.connect(lambda msg: print(f"Sync Error: {msg}"))
     
     def _parse_string_arg(self, arg: str):
         # index = arg.find(":")
@@ -636,8 +675,6 @@ class Window(QMainWindow):
             elif reply == QMessageBox.StandardButton.Cancel:
                 a0.ignore()
                 return
-        
-        self.connection_screen.thread_safe_close_event(a0)
     
     def make_option_button_func(self, name: str, index: int, custom_func: Optional[Callable[[str], None]]):
         def func():

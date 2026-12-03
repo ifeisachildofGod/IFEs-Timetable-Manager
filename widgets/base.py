@@ -4,6 +4,7 @@ from imports import *
 from enum import Enum
 import xml.etree.ElementTree as ET
 from typing import Literal, TypeVar
+from uuid import uuid4
 
 # for use by other dependant files
 from theme import THEME_MANAGER
@@ -1005,11 +1006,6 @@ class BaseSettingDialog(BaseDialogWidget):
     def __init__(self, title: str, widget_type: Optional[type[BaseWidget | BaseScrollWidget]] = None):
         super().__init__(title, widget_type or BaseScrollWidget)
     
-    def go_to(self, widget: BaseWidget):
-        self.getScrollWidget().verticalScrollBar().setValue(widget.y())
-        
-        widget.setFocus()
-    
     def getScrollWidget(self):
         return self.getWidget().getScrollWidget()
 
@@ -1452,7 +1448,8 @@ class SettingsScreen[_T](BaseWidget):
             entry: _T,
             stack: QStackedWidget,
             parent_entry: BaseSettingEntry,
-            i_parent: BaseSettingWidget[_T]
+            i_parent: BaseSettingWidget[_T],
+            sync: SyncManager
         ):
         super().__init__()
 
@@ -1462,6 +1459,7 @@ class SettingsScreen[_T](BaseWidget):
         self.stack = stack
         self._parent = parent_entry
         self.i_parent = i_parent
+        self.sync = sync
 
         # Heading section
         go_back_button = BaseWidget()
@@ -1611,6 +1609,12 @@ class SettingsScreen[_T](BaseWidget):
         shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         shortcut.activated.connect(self.go_back)
     
+    def setTextEdits(self, simple: str, extendend: list[str]):
+        self.simple_line_edit.setText(simple)
+        
+        for i, ext_text in enumerate(extendend):
+            self.extended_line_edits[i].setText(ext_text)
+    
     def _make_load_custom_settings_func(self, index: int, name: str, widget: BaseWidget | QWidget, alignment: Qt.AlignmentFlag):
         def func():
             widg = BaseWidget() ; widg.addWidget(widget, alignment=alignment)
@@ -1640,6 +1644,15 @@ class SettingsScreen[_T](BaseWidget):
 
             if not self.__init:
                 self.window().saved_state_changed.emit(True)
+                
+                self.sync.queue_operation(
+                    self.sync.generate_action_name(self.i_parent.name, "entry", "extendedName", "edited"),
+                    self.entry.id,
+                    {
+                        "index": index,
+                        "text": text
+                    }
+                )
 
         return func
 
@@ -1668,6 +1681,14 @@ class SettingsScreen[_T](BaseWidget):
         if not self.__init:
             self.i_parent.window().saved_state_changed.emit(True)
             self._parent.name_changed.emit(self.entry.name)
+            
+            self.sync.queue_operation(
+                self.sync.generate_action_name(self.i_parent.name, "entry", "simpleName", "edited"),
+                self.entry.id,
+                {
+                    "text": text
+                }
+            )
     
     def simple_name_empty(self, text: str):
         self._parent.simple_name_empty(text)
@@ -1714,7 +1735,7 @@ class SettingsScreen[_T](BaseWidget):
                 else:
                     raise TypeError(f"Expected dialog info of length 2 but got length: {len(widget_info)}")
                 
-                widget = cls(self._parent, self.entry.id, *variables)
+                widget = cls(self._parent, self.entry.id, self.sync, *variables)
             
             yield (name.format(name=self.entry.name.full()), widget, alignment)
     
@@ -1732,6 +1753,7 @@ class SettingsScreen[_T](BaseWidget):
         self._parent.settings_screen = None
 
 class BaseSettingEntry[_T](BaseWidget):
+    entry_type: type[_T]
     name_changed = pySignal(Name)
     deleted = pySignal()
     settings_screen_opened = pySignal()
@@ -1744,7 +1766,9 @@ class BaseSettingEntry[_T](BaseWidget):
             extended_placeholders: list[str],
             custom_settings_format: list[tuple[str, tuple[type[BaseWidget], tuple, Optional[Qt.AlignmentFlag]] | tuple[QWidget | Callable[[], QWidget], Optional[Qt.AlignmentFlag]]]],
             entry: Optional[_T],
-            stack: QStackedWidget
+            sync: SyncManager,
+            stack: QStackedWidget,
+            id: Optional[ID]
         ):
         super().__init__()
         
@@ -1753,10 +1777,11 @@ class BaseSettingEntry[_T](BaseWidget):
         self.setProperty("class", "SettingEntry")
         self.setContentsMargins(15, 0, 15, 0)
         
+        self.id = id or ID(uuid4())
         self.entry = entry or self.new()
-        self.id = self.entry.id
         self.i_parent = i_parent
         self.stack = stack
+        self.sync = sync
 
         self.settings_screen = None
 
@@ -1822,6 +1847,23 @@ class BaseSettingEntry[_T](BaseWidget):
         self.set_name_text()
         
         self.__init = False
+    
+    def sync_reload(self, action: str, record_id: str, data: Optional[dict]):
+        match action:
+            case "simpleName-edited":
+                if self.settings_screen is None:
+                    self.simple_name_changed(data["text"], None)
+                    self.set_name_text()
+                else:
+                    self.settings_screen.simple_line_edit.setText(data["text"])
+            case "extendedName-edited":
+                index: int = data["index"]
+                
+                if self.settings_screen is None:
+                    self.extended_name_changed(index, data["text"], None)
+                    self.set_name_text()
+                else:
+                    self.settings_screen.extended_line_edits[index].setText(data["text"])
     
     def _simple_name_changed(self, text: str):
         if self.settings_screen:
@@ -1896,7 +1938,7 @@ class BaseSettingEntry[_T](BaseWidget):
         raise NotImplementedError()
     
     def open_settings(self):
-        self.settings_screen = SettingsScreen(self.entry, self.stack, self, self.i_parent)
+        self.settings_screen = SettingsScreen(self.entry, self.stack, self, self.i_parent, self.sync)
         
         self.stack.addWidget(self.settings_screen)
         self.stack.setCurrentWidget(self.settings_screen)
@@ -1917,28 +1959,6 @@ class BaseSettingEntry[_T](BaseWidget):
     def get_repr_text(self) -> str:
         raise NotImplementedError()
 
-    def toogle_name_format(self):
-        if self.extended_line_edits:
-            for c in self.toogle_name_format_button_widget.getChildren() + [self.simple_line_edit, self.extended_edits_widget]:
-                c.setVisible(not c.isVisible())
-            
-            is_simple = self.simple_line_edit.isVisible()
-            
-            if is_simple:
-                self.simple_line_edit.setFocus()
-                
-                for i in range(len(self.extended_line_edits)):
-                    self.status_widget.removeLinient(f"E{i}EmptyNameWarning")
-                
-                self.simple_line_edit.setText(self.simple_line_edit.text())
-                self._simple_name_changed(self.simple_line_edit.text())
-            elif self.extended_line_edits:
-                self.extended_line_edits[0].setFocus()
-                
-                for i, le in enumerate(self.extended_line_edits):
-                    le.setText(le.text())
-                    self.extended_name_empty(i, le.text())
-    
     def simple_name_empty(self, text: str):
         if self.settings_screen:
             if text:
@@ -1946,23 +1966,29 @@ class BaseSettingEntry[_T](BaseWidget):
             else:
                 self.settings_screen.status_widget.insertMessage(Status.WARN, 0, "EmptyNameWarning", f"{self.general_entry_name} has no name")
     
-    def simple_name_changed(self, text: str, extended_line_edits: tuple[QLineEdit, ...]):
+    def simple_name_changed(self, text: str, extended_line_edits: Optional[tuple[QLineEdit, ...]]):
         raise NotImplementedError()
     
-    def extended_name_changed(self, index: int, text: str, simple_line_edit: QLineEdit):
+    def extended_name_changed(self, index: int, text: str, simple_line_edit: Optional[QLineEdit]):
         raise NotImplementedError()
     
     def extended_name_empty(self, index: int, text: str):
         raise NotImplementedError()
+    
+    def name_update(self):
+        raise NotImplementedError()
 
 class BaseSettingWidget[_T](BaseWidget):
-    def __init__(self, names: list[str], window: QMainWindow, page_tracker: list[QPushButton | BaseWidget], option_button: QPushButton):
+    def __init__(self, names: list[str], window: QMainWindow, page_tracker: list[QPushButton | BaseWidget], option_button: QPushButton, sync: SyncManager):
         super().__init__()
         
         self._window = window
         self.names = names
         self.page_tracker = page_tracker
         self.option_button = option_button
+        self.sync = sync
+        
+        self.name = self.option_button.text()
         
         self.widgets: dict[ID, BaseSettingEntry[_T]] = {}
         
@@ -1992,7 +2018,7 @@ class BaseSettingWidget[_T](BaseWidget):
             
             return func
         
-        for i, name in enumerate(names):
+        for i, name in enumerate(self.names):
             add_button = QPushButton()
             add_button.setText(f"Add {name}")
             add_button.clicked.connect(_make_add_button_func(i))
@@ -2002,6 +2028,15 @@ class BaseSettingWidget[_T](BaseWidget):
         self.key_pressed.connect(self.enter_pressed)
         
         self.init_saved_variables()
+    
+    def sync_reload(self, action: str, id: str, data: Optional[dict]):
+        id = ID(id)
+        
+        match action:
+            case "add":
+                self.add(id=id, button_index=data["button_index"])
+            case "delete":
+                self.widgets[id].delete()
     
     def init_saved_variables(self):
         global_variables = self.get_global()
@@ -2017,26 +2052,15 @@ class BaseSettingWidget[_T](BaseWidget):
     def get_global(self) -> Global | tuple[Global, ...]:
         raise NotImplementedError()
     
-    def get_widget_type(self, *args) -> type[BaseSettingEntry[_T]]:  # It's variable is *args because in implementation it has a variable amount of arguments (one or None)
+    def get_widget_type(self, button_index: int) -> tuple[type[BaseSettingEntry[_T]], tuple]:
         raise NotImplementedError()
-    
-    def go_to(self, widget_entry: _T):
-        widget: BaseSettingEntry[_T] = next(w for w in self.scroll_widget.getChildren() if w.entry.id == widget_entry.id)
-        
-        self.scroll_widget.getScrollWidget().verticalScrollBar().setValue(widget.y())
-        widget.setFocus()
-        
-        return widget
     
     def enter_pressed(self, key: int, id: Optional[ID] = None):
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.add(focus=True, index=list(self.widgets).index(id) + 1 if id is not None else None)
     
-    def add(self, entry: Optional[_T] = None, index: Optional[int] = None, focus: Optional[bool] = None, button_index: Optional[int] = None):
-        if button_index is not None:
-            widget_data = self.get_widget_type(button_index)
-        else:
-            widget_data = self.get_widget_type()
+    def add(self, entry: Optional[_T] = None, index: Optional[int] = None, focus: Optional[bool] = None, button_index: Optional[int] = None, id: Optional[ID] = None):
+        widget_data = self.get_widget_type(button_index)
         
         if isinstance(widget_data, tuple):
             widget_type, variables = widget_data
@@ -2044,7 +2068,7 @@ class BaseSettingWidget[_T](BaseWidget):
             widget_type = widget_data
             variables = []
         
-        widget = widget_type(self, entry, *variables, stack=self.stack)
+        widget = widget_type(self, entry, *variables, sync=self.sync, stack=self.stack, id=id)
         
         widget.settings_screen_opened.connect(lambda: self.window().add_page_trace(widget))
         widget.settings_screen_closed.connect(lambda: self.window().add_page_trace(self.option_button))
@@ -2063,6 +2087,14 @@ class BaseSettingWidget[_T](BaseWidget):
         
         if focus is not None and focus:
             widget.setFocus()
+            
+            self.sync.queue_operation(
+                self.sync.generate_action_name(self.name, "main", "add"),
+                widget.entry.id,
+                {
+                    "button_index": button_index
+                }
+            )
         
         if entry is None:
             QTimer.singleShot(
@@ -2088,15 +2120,21 @@ class BaseSettingWidget[_T](BaseWidget):
                     gv.remove(widget.entry.id)
                     break
         
+        self.sync.queue_operation(
+            self.sync.generate_action_name(self.name, "main", "delete"),
+            widget.entry.id
+        )
+        
         return widget.entry.id
 
 
 class BaseSelectionList[_T](BaseScrollWidget):
-    def __init__(self, parent: BaseSettingEntry, id: ID, selected_items: list[tuple[ID, _T | tuple[_T, int]]], content_scope: dict[ID, _T | tuple[_T, int]], item_selected_func: Optional[Callable[[ID, int], None]] = None, item_removed_func: Optional[Callable[[ID, int], None]] = None):
+    def __init__(self, parent: BaseSettingEntry, id: ID, selected_items: list[tuple[ID, _T | tuple[_T, int]]], content_scope: dict[ID, _T | tuple[_T, int]], sync: SyncManager, item_selected_func: Optional[Callable[[ID, int], None]] = None, item_removed_func: Optional[Callable[[ID, int], None]] = None):
         super().__init__()
         
         self.id = id
         self._parent = parent
+        self.sync = sync
         
         self.item_selected_func = item_selected_func
         self.item_removed_func = item_removed_func
@@ -2160,14 +2198,6 @@ class BaseSelectionList[_T](BaseScrollWidget):
             self.item_removed_func(id, index)
         else:
             raise NotImplementedError()
-    
-    def go_to(self, widget: "SL_SelectedWidget"):
-        def func():
-            self.scroll_to(widget, 100)
-            
-            widget.setFocus()
-        
-        QTimer.singleShot(200, func)
 
 
 class _BaseSelectObjectWidget(BaseWidget):
@@ -2257,7 +2287,7 @@ class SL_UnSelectedWidget(_BaseSelectObjectWidget):
 
 
 class BaseDayOfTheWeekEditor(BaseSettingDialog):
-    def __init__(self, parent: BaseWidget, title: str, weekdays: list[str], selected_scope: Optional[list[tuple[str, tuple[Entry, int]]]] = None):
+    def __init__(self, parent: BaseWidget, title: str, weekdays: list[str], sync: SyncManager, selected_scope: Optional[list[tuple[str, tuple[Entry, int]]]] = None):
         self.weekdays = weekdays
         
         self.full_scope = self._get_sl_tokens(DAYS_OF_THE_WEEK)
@@ -2265,7 +2295,7 @@ class BaseDayOfTheWeekEditor(BaseSettingDialog):
         
         super().__init__(title, BaseWidget)
 
-        self.addWidget(BaseSelectionList(parent, None, self.selected_scope, dict(self.full_scope), self.item_selected, self.item_removed))
+        self.addWidget(BaseSelectionList(parent, None, self.selected_scope, dict(self.full_scope), sync, self.item_selected, self.item_removed))
     
     def _get_sl_tokens(self, weekdays: list[str]):
         return [(day, (Entry(day, Name(day)), i)) for i, day in enumerate(weekdays)]
