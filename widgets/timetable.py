@@ -1741,578 +1741,977 @@ class ClassTimetable(QTableWidget):
         for label in self.remainder_labels:
             label.update_info()
 
+
 class SchoolTimetableEditor(BaseWidget):
+    generation_crashed = pySignal(object, object)
+
     def __init__(self, option_button: QPushButton, sync: SyncManager):
         super().__init__()
-        
+
         self.option_button = option_button
         self.sync = sync
-        
+
         self.name = self.option_button.text()
-        
+
         self.setAcceptDrops(True)
-        
+
         self.remainder_source_ref: Optional[TimetableItem] = None
+
         self.combination_widgets: dict[ID, CombinationEditor] = {}
-        self.class_generator_threads: dict[ID, Thread] = {}
-        
-        # Create scroll area for timetables
+
+        self.class_generator_threads: dict[tuple[str, ID], Thread] = {}
+        self._generation_widgets: dict[tuple[str, ID], list[QWidget]] = {}
+        self._generation_clear_callbacks: dict[tuple[str, ID], Callable] = {}
+
+        self.generation_crashed.connect(
+            self._handle_generation_error,
+            Qt.ConnectionType.QueuedConnection
+        )
+
+        # Scroll area
         self.scroll_widget = BaseScrollWidget()
         self.scroll_widget.getScrollWidget().setWidgetResizable(True)
-        self.scroll_widget.getScrollWidget().setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        
+        self.scroll_widget.getScrollWidget().setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+
         self.central_widget = BaseWidget()
         self.central_widget.addStretch()
         self.central_widget.setSpacing(20)
-        
+
         self.scroll_widget.addWidget(self.central_widget)
-        
-        # Create timetable for each class
+
+        # Timetable data
         self.level_randomize_cbs: dict[ID, QCheckBox] = {}
         self.cls_randomize_cbs: dict[CLASS_ID, QCheckBox] = {}
         self.label_data: dict[ID | CLASS_ID, QLabel] = {}
-        self.timetable_widgets: dict[ID, dict[CLASS_ID, ClassTimetable]] = {}
-        self.classes_widget: dict[ID, tuple[WidgetDropdown, dict[CLASS_ID, BaseWidget]]] = {}
+
+        self.timetable_widgets: dict[
+            ID, dict[CLASS_ID, ClassTimetable]
+        ] = {}
+
+        self.classes_widget: dict[
+            ID, tuple[WidgetDropdown, dict[CLASS_ID, BaseWidget]]
+        ] = {}
+
         self.everyday_widgets: dict[CLASS_ID, Optional[BaseWidget]] = {}
-        self.ttbl_day_trackers: dict[ID, dict[QComboBox, list[str, list[str]]]] = {}
-        
+        self.ttbl_day_trackers: dict[
+            ID, dict[QComboBox, list]
+        ] = {}
+
         for cls_level in SCHOOL.class_levels.values():
             self.add_timetable_level(cls_level)
-            
+
             for cls in cls_level.classes.values():
                 self.add_timetable_class(cls)
-        
-        # Create settings for timetables
+
         self.settings_widget = TimetableSettings(self, sync)
-        
+
         self.addWidget(self.settings_widget)
         self.addWidget(self.scroll_widget)
-    
+
+    # ------------------------------------------------------------------
+    # Generation thread management
+    # ------------------------------------------------------------------
+
+    def _start_generation(
+        self,
+        task_id: tuple[str, ID],
+        function: Callable,
+        widgets: list[QWidget],
+        clear_callback: Optional[Callable] = None
+    ) -> bool:
+
+        if self.class_generator_threads:
+            QMessageBox.warning(
+                self,
+                "Generation Already Running",
+                "Another timetable operation is currently running.\n"
+                "Please wait for it to finish."
+            )
+            return False
+
+        thread = Thread(function, self.window())
+        thread.task_id = task_id
+
+        self.class_generator_threads[task_id] = thread
+        self._generation_widgets[task_id] = widgets
+
+        if clear_callback is not None:
+            self._generation_clear_callbacks[task_id] = clear_callback
+
+        for widget in widgets:
+            widget.setEnabled(False)
+
+        thread.crashed.connect(
+            lambda error, current_thread=thread:
+                self.generation_crashed.emit(current_thread, error)
+        )
+
+        thread.finished.connect(
+            self._generation_finished,
+            Qt.ConnectionType.QueuedConnection
+        )
+
+        thread.start()
+
+        return True
+
+    def _generation_finished(self):
+        thread = self.sender()
+
+        if not isinstance(thread, Thread):
+            return
+
+        task_id = thread.task_id
+
+        widgets = self._generation_widgets.pop(task_id, [])
+
+        for widget in widgets:
+            if widget is not None:
+                widget.setEnabled(True)
+
+        self.class_generator_threads.pop(task_id, None)
+        self._generation_clear_callbacks.pop(task_id, None)
+
+        thread.deleteLater()
+
+    def _handle_generation_error(self, thread: Thread, error: Exception):
+        if not isinstance(thread, Thread):
+            return
+
+        task_id = thread.task_id
+
+        if isinstance(error, TimetableGeneratorError):
+            response = QMessageBox.critical(
+                self,
+                error.__class__.__name__,
+                str(error)
+                + "\n\nWould you still like to keep the timetable "
+                  "the way it is?",
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No
+            )
+
+            if response == QMessageBox.StandardButton.No:
+                clear_callback = self._generation_clear_callbacks.get(task_id)
+
+                if clear_callback is not None:
+                    clear_callback()
+
+        else:
+            QMessageBox.critical(
+                self,
+                error.__class__.__name__,
+                str(error)
+            )
+
+    def _generation_is_running(self) -> bool:
+        return any(
+            thread.isRunning()
+            for thread in self.class_generator_threads.values()
+        )
+
+    # ------------------------------------------------------------------
+    # General helpers
+    # ------------------------------------------------------------------
+
     def is_yes_msg_box(self, title: str, content: str):
         return QMessageBox.StandardButton.Yes == QMessageBox.warning(
-            self, title, content, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            self,
+            title,
+            content,
+            QMessageBox.StandardButton.Yes
+            | QMessageBox.StandardButton.No
         )
-    
+
     def remainder_unfocused(self):
         self.remainder_source_ref = None
-    
+
     def make_ds_func(self, label: ExtraSubjectDraggableLabel):
         def func(event):
             self.remainder_source_ref = label
-            
+
             drag = QDrag(label)
+
             mime_data = QMimeData()
             mime_data.setText(label.subject.name.short())
+
             drag.setMimeData(mime_data)
-            
-            # Create drag feedback
+
             pixmap = label.grab()
+
             drag.setPixmap(pixmap)
             drag.setHotSpot(event.pos())
-            
-            drag.destroyed.connect(lambda: self.remainder_unfocused())
-            
+
+            drag.destroyed.connect(
+                lambda: self.remainder_unfocused()
+            )
+
             drag.exec()
-        
+
         return func
-    
+
+    # ------------------------------------------------------------------
+    # Class-level settings
+    # ------------------------------------------------------------------
+
     def make_class_level_settings(self, cls_level: ClassLevel):
         widget = BaseScrollWidget()
         widget.setProperty("class", "Borderless")
         widget.setFixedSize(550, 450)
-        
+
+        level_id = cls_level.id
+
         def _generate():
             for cls in cls_level.classes.values():
-                try:
-                    cls.timetable.generate(self.timetable_widgets[cls_level.id][cls.id])
-                except TimetableGeneratorError as e:
-                    if not self.is_yes_msg_box(e.__class__.__name__, str(e) + "\n\nWould you still like to keep the timetable the way it is?"):
-                        clear_button.clicked.emit(True)
-                        break
-        
+                cls.timetable.generate(
+                    self.timetable_widgets[level_id][cls.id]
+                )
+
         def _scramble():
             for cls in cls_level.classes.values():
-                cls.timetable.scramble(self.timetable_widgets[cls_level.id][cls.id])
-        
+                cls.timetable.scramble(
+                    self.timetable_widgets[level_id][cls.id]
+                )
+
         def _clear():
-            for ttbl in self.timetable_widgets[cls_level.id].values():
+            for ttbl in self.timetable_widgets[level_id].values():
                 ttbl.clear_timetable()
-            
+
             self.window().saved_state_changed.emit(True)
-        
-        def generate_timetables(pre_func: Optional[Callable] = None):
-            if cls_level.id not in self.class_generator_threads:
-                if not self.is_yes_msg_box(
-                    "Action Irreversible",
-                    "This action cannot be reversed\n"
-                    "All information for this level will be overwritten"
-                ):
-                    return
-                
-                if callable(pre_func):
-                    pre_func()
-                
-                self.class_generator_threads[cls_level.id] = Thread(_generate, self.window())
-                self.class_generator_threads[cls_level.id].finished.connect(lambda: self.class_generator_threads.pop(cls_level.id))
-                self.class_generator_threads[cls_level.id].start()
-                
+
+        def generate_timetables():
+            if self._generation_is_running():
+                QMessageBox.warning(
+                    self,
+                    "Generation Already Running",
+                    "Another timetable operation is currently running."
+                )
                 return
-            
-            QMessageBox.critical(self, "Threading Error", "Level is already being generated")
-        
-        def scramble_timetables():
-            if cls_level.id not in self.class_generator_threads:
-                if not self.is_yes_msg_box(
-                    "Action Irreversible",
-                    "This action cannot be reversed\n"
-                    "All information for this level will be overwritten"
-                ):
-                    return
-                
-                _clear()
-                
-                self.class_generator_threads[cls_level.id] = Thread(_scramble, self.window())
-                self.class_generator_threads[cls_level.id].finished.connect(lambda: self.class_generator_threads.pop(cls_level.id))
-                self.class_generator_threads[cls_level.id].start()
-                
-                return
-            
-            QMessageBox.critical(self, "Threading Error", "Level is already being generated")
-        
-        def clear_timetable():
+
             if not self.is_yes_msg_box(
                 "Action Irreversible",
-                "This action cannot be reversed\n"
-                "All information for this level will be overwritten"
+                "This action cannot be reversed.\n"
+                "All information for this level will be overwritten."
             ):
                 return
-            
+
             _clear()
-        
+
+            self._start_generation(
+                ("level", level_id),
+                _generate,
+                list(self.timetable_widgets[level_id].values()),
+                _clear
+            )
+
+        def scramble_timetables():
+            if self._generation_is_running():
+                QMessageBox.warning(
+                    self,
+                    "Generation Already Running",
+                    "Another timetable operation is currently running."
+                )
+                return
+
+            if not self.is_yes_msg_box(
+                "Action Irreversible",
+                "This action cannot be reversed.\n"
+                "All information for this level will be overwritten."
+            ):
+                return
+
+            _clear()
+
+            self._start_generation(
+                ("level", level_id),
+                _scramble,
+                list(self.timetable_widgets[level_id].values()),
+                _clear
+            )
+
+        def clear_timetable():
+            if self._generation_is_running():
+                QMessageBox.warning(
+                    self,
+                    "Operation Running",
+                    "You cannot clear the timetable while it is being generated."
+                )
+                return
+
+            if not self.is_yes_msg_box(
+                "Action Irreversible",
+                "This action cannot be reversed.\n"
+                "All information for this level will be overwritten."
+            ):
+                return
+
+            _clear()
+
         def period_amt_changed(curr_period_amt: int):
+            if self._generation_is_running():
+                return
+
             breakperiod_edit.blockSignals(True)
             breakperiod_edit.max_num = curr_period_amt
             breakperiod_edit.blockSignals(False)
-            
-            for ttbl in self.timetable_widgets[cls_level.id].values():
+
+            for ttbl in self.timetable_widgets[level_id].values():
                 ttbl.set_period_amt(curr_period_amt)
-            
+
             cls_level.period_amount = curr_period_amt
-            
+
             self.window().saved_state_changed.emit(True)
-        
+
         def break_period_changed(curr_break_period: int):
-            for ttbl in self.timetable_widgets[cls_level.id].values():
+            if self._generation_is_running():
+                return
+
+            for ttbl in self.timetable_widgets[level_id].values():
                 ttbl.set_break_period(curr_break_period)
-            
+
             cls_level.break_period = curr_break_period
-            
+
             self.window().saved_state_changed.emit(True)
-        
+
         def randomize(state: bool):
-            if state and next((False for cb in self.level_randomize_cbs.values() if not cb.isChecked()), True):
+            if state and all(
+                cb.isChecked()
+                for cb in self.level_randomize_cbs.values()
+            ):
                 if not self.settings_widget.randomize_button.isChecked():
                     self.settings_widget.randomize_button.click()
+
             else:
                 self.settings_widget.randomize_button.blockSignals(True)
                 self.settings_widget.randomize_button.setChecked(False)
                 self.settings_widget.randomize_button.blockSignals(False)
-            
-            for cls_id in SCHOOL.class_levels[cls_level.id].classes:
-                if state != self.cls_randomize_cbs[cls_id].isChecked():
-                    self.cls_randomize_cbs[cls_id].click()
-            
+
+            for cls_id in SCHOOL.class_levels[level_id].classes:
+                checkbox = self.cls_randomize_cbs.get(cls_id)
+
+                if checkbox is not None and state != checkbox.isChecked():
+                    checkbox.click()
+
             if not _init:
                 self.window().saved_state_changed.emit(True)
-        
+
+        # --------------------------------------------------------------
+        # Period timing
+        # --------------------------------------------------------------
+
         def _add_everyday(set_default: bool = True):
             widg = BaseWidget()
             widg.setProperty("class", "SpecialBG2 BorderRadiused")
-            
+
             if set_default:
-                SCHOOL.settings.TIMETABLE_time_settings[cls_level.id]["Everyday"] = SCHOOL.settings.DEFAULT_timetable_time_setting.copy()
-            
-            evd = SCHOOL.settings.TIMETABLE_time_settings[cls_level.id]["Everyday"]
-            
+                SCHOOL.settings.TIMETABLE_time_settings[level_id][
+                    "Everyday"
+                ] = SCHOOL.settings.DEFAULT_timetable_time_setting.copy()
+
+            evd = SCHOOL.settings.TIMETABLE_time_settings[level_id]["Everyday"]
+
             def update_time_labels():
-                for ttbl in self.timetable_widgets[cls_level.id].values():
-                    ttbl.setVerticalHeaderLabels(evd.get_timetable_stamps(cls_level.period_amount, cls_level.break_period))
-            
+                for ttbl in self.timetable_widgets[level_id].values():
+                    ttbl.setVerticalHeaderLabels(
+                        evd.get_timetable_stamps(
+                            cls_level.period_amount,
+                            cls_level.break_period
+                        )
+                    )
+
             widg.addWidget(QLabel("<b>Everyday</b>"))
-            widg.addWidget(pde := PeriodDurationEditor(self, evd))
-            
+
+            widg.addWidget(
+                pde := PeriodDurationEditor(self, evd)
+            )
+
             pde.startTimeChanged.connect(update_time_labels)
             pde.intervalChanged.connect(update_time_labels)
             pde.breakTimeChanged.connect(update_time_labels)
-            
-            self.everyday_widgets[cls_level.id] = widg
+
+            self.everyday_widgets[level_id] = widg
             timing_widget.insertWidget(0, widg)
-        
-        def new_day_added(def_day: Optional[str], time_setting: TimetableTime):
-            days = [day for day in cls_level.weekdays if day not in SCHOOL.settings.TIMETABLE_time_settings[cls_level.id] or day == def_day]
-            
+
+        def new_day_added(
+            def_day: Optional[str],
+            time_setting: TimetableTime
+        ):
+            days = [
+                day
+                for day in cls_level.weekdays
+                if day not in SCHOOL.settings.TIMETABLE_time_settings[level_id]
+                or day == def_day
+            ]
+
             if time_setting is None:
-                time_setting = SCHOOL.settings.TIMETABLE_time_settings[cls_level.id][days[0]] = SCHOOL.settings.DEFAULT_timetable_time_setting.copy()
-            
+                time_setting = SCHOOL.settings.TIMETABLE_time_settings[level_id][days[0]] = SCHOOL.settings.DEFAULT_timetable_time_setting.copy()
+
             days_0 = def_day or days[0]
-            
+
             def _add_day(day: str):
-                for cb in self.ttbl_day_trackers[cls_level.id]:
+                for cb in self.ttbl_day_trackers[level_id]:
                     if cb != day_cb:
-                        if day not in self.ttbl_day_trackers[cls_level.id][cb][1]:
+                        if day not in self.ttbl_day_trackers[level_id][cb][1]:
                             cb.addItem(day)
-                            self.ttbl_day_trackers[cls_level.id][cb][1].append(day)
-            
+                            self.ttbl_day_trackers[level_id][cb][1].append(day)
+
             def _remove_day(day: str):
-                for cb in self.ttbl_day_trackers[cls_level.id]:
+                for cb in self.ttbl_day_trackers[level_id]:
                     if cb != day_cb:
-                        if day in self.ttbl_day_trackers[cls_level.id][cb][1]:
-                            cb.removeItem(self.ttbl_day_trackers[cls_level.id][cb][1].index(day))
-                            self.ttbl_day_trackers[cls_level.id][cb][1].remove(day)
-            
+                        if day in self.ttbl_day_trackers[level_id][cb][1]:
+                            index = self.ttbl_day_trackers[level_id][cb][1].index(day)
+
+                            cb.removeItem(index)
+                            self.ttbl_day_trackers[level_id][cb][1].remove(day)
+
             def set_day(day: str):
-                prev_day = self.ttbl_day_trackers[cls_level.id][day_cb][0]
-                
-                SCHOOL.settings.TIMETABLE_time_settings[cls_level.id][day] = SCHOOL.settings.TIMETABLE_time_settings[cls_level.id].pop(prev_day)
-                
+                prev_day = self.ttbl_day_trackers[level_id][day_cb][0]
+
+                if prev_day == day:
+                    return
+
+                settings = SCHOOL.settings.TIMETABLE_time_settings[level_id]
+
+                settings[day] = settings.pop(prev_day)
+
                 _remove_day(day)
-                
-                for d in cls_level.weekdays:
-                    if d not in SCHOOL.settings.TIMETABLE_time_settings[cls_level.id]:
-                        _add_day(d)
-                
-                self.ttbl_day_trackers[cls_level.id][day_cb][0] = day
-            
+
+                for current_day in cls_level.weekdays:
+                    if current_day not in settings:
+                        _add_day(current_day)
+
+                self.ttbl_day_trackers[level_id][day_cb][0] = day
+
             def removed():
-                if self.everyday_widgets[cls_level.id] is None:
+                if self.everyday_widgets[level_id] is None:
                     _add_everyday()
                     add_new_day_pb.setDisabled(False)
-                
+
                 timing_widget.removeWidget(day_time_widget)
                 day_time_widget.deleteLater()
-                
-                SCHOOL.settings.TIMETABLE_time_settings[cls_level.id].pop(day_cb.currentText())
-                self.ttbl_day_trackers[cls_level.id].pop(day_cb)
-                
+
+                SCHOOL.settings.TIMETABLE_time_settings[level_id].pop(
+                    day_cb.currentText(),
+                    None
+                )
+
+                self.ttbl_day_trackers[level_id].pop(day_cb, None)
+
                 _add_day(day_cb.currentText())
-            
+
             day_cb = QComboBox()
             day_cb.addItems(days)
             day_cb.currentTextChanged.connect(set_day)
-            self.ttbl_day_trackers[cls_level.id][day_cb] = [days_0, days]
-            
+
+            self.ttbl_day_trackers[level_id][day_cb] = [
+                days_0,
+                days.copy()
+            ]
+
             if not def_day:
                 _remove_day(days[0])
-            
+
             day_time_widget = BaseWidget()
-            day_time_widget.setProperty("class", "Bordered BorderRadiused")
-            
+            day_time_widget.setProperty(
+                "class",
+                "Bordered BorderRadiused"
+            )
+
             cancel_pb = QPushButton("×")
             cancel_pb.setProperty("class", "SettingEntryClose")
             cancel_pb.clicked.connect(removed)
-            
+
             top_widget = BaseWidget(QHBoxLayout)
             top_widget.addWidget(day_cb)
             top_widget.addStretch()
             top_widget.addWidget(cancel_pb)
-            
+
             day_time_widget.addWidget(top_widget)
-            day_time_widget.addWidget(PeriodDurationEditor(self, time_setting))
-            
-            timing_widget.insertWidget(len(timing_widget.getChildren(BaseWidget)), day_time_widget)
-            
-            if len(days) == 1 and self.everyday_widgets[cls_level.id] is not None:
-                timing_widget.removeWidget(self.everyday_widgets[cls_level.id])
-                self.everyday_widgets[cls_level.id].deleteLater()
-                
-                self.everyday_widgets[cls_level.id] = None
-                
-                SCHOOL.settings.TIMETABLE_time_settings[cls_level.id].pop("Everyday")
+
+            day_time_widget.addWidget(
+                PeriodDurationEditor(self, time_setting)
+            )
+
+            timing_widget.insertWidget(
+                len(timing_widget.getChildren(BaseWidget)),
+                day_time_widget
+            )
+
+            if (
+                len(days) == 1
+                and self.everyday_widgets[level_id] is not None
+            ):
+                timing_widget.removeWidget(
+                    self.everyday_widgets[level_id]
+                )
+
+                self.everyday_widgets[level_id].deleteLater()
+                self.everyday_widgets[level_id] = None
+
+                SCHOOL.settings.TIMETABLE_time_settings[level_id].pop(
+                    "Everyday",
+                    None
+                )
+
                 add_new_day_pb.setDisabled(True)
-            
+
             if def_day is not None:
                 day_cb.blockSignals(True)
                 day_cb.setCurrentIndex(days.index(def_day))
                 day_cb.blockSignals(False)
-            
+
             timing_widget.scroll_to(day_time_widget, 100)
-            
+
             if def_day is None:
                 self.window().saved_state_changed.emit(True)
-        
+
+        # --------------------------------------------------------------
+        # Settings UI
+        # --------------------------------------------------------------
+
         _init = True
-        
-        period_amt_edit = NumberLineEdit(cls_level.period_amount, 1, 25)
+
+        period_amt_edit = NumberLineEdit(
+            cls_level.period_amount,
+            1,
+            25
+        )
+
         period_amt_edit.setPlaceholderText("Periods Amt")
         period_amt_edit.textChanged.connect(period_amt_changed)
-        
-        breakperiod_edit = NumberLineEdit(cls_level.break_period, period_amt_edit.min_num, period_amt_edit.number())
+
+        breakperiod_edit = NumberLineEdit(
+            cls_level.break_period,
+            period_amt_edit.min_num,
+            period_amt_edit.number()
+        )
+
         breakperiod_edit.setPlaceholderText("Break period")
         breakperiod_edit.textChanged.connect(break_period_changed)
-        
+
         dotw_button = QPushButton("Days of the week")
-        dotw_dialog = DOTW_Editor(f"Select the days of the week for {cls_level.name.full()}", self, cls_level.id, self.sync)
-        dotw_button.clicked.connect(lambda: dotw_dialog.exec())
-        
+
+        dotw_dialog = DOTW_Editor(
+            f"Select the days of the week for {cls_level.name.full()}",
+            self,
+            level_id,
+            self.sync
+        )
+
+        dotw_button.clicked.connect(
+            lambda: dotw_dialog.exec()
+        )
+
         generate_button = QPushButton("Generate")
-        generate_button.clicked.connect(lambda: generate_timetables(_clear))
-        
+        generate_button.clicked.connect(generate_timetables)
+
         scramble_button = QPushButton("Scramble")
         scramble_button.clicked.connect(scramble_timetables)
-        
+
         clear_button = QPushButton("Clear")
         clear_button.clicked.connect(clear_timetable)
-        
+
         randomize_button = QCheckBox("Randomize")
         randomize_button.clicked.connect(randomize)
-        
+
         timing_area_widget = BaseWidget()
-        
+
         timing_widget = BaseScrollWidget()
         timing_widget.setSpacing(20)
         timing_widget.setFixedHeight(200)
         timing_widget.addStretch()
-        
+
         add_new_day_pb = QPushButton("Add new")
-        add_new_day_pb.clicked.connect(lambda: new_day_added(None, None))
-        
+        add_new_day_pb.clicked.connect(
+            lambda: new_day_added(None, None)
+        )
+
         timing_area_widget.addWidget(timing_widget)
-        timing_area_widget.addWidget(add_new_day_pb, alignment=Qt.AlignmentFlag.AlignRight)
-        
-        for name, content in SCHOOL.settings.TIMETABLE_time_settings[cls_level.id].items():
+        timing_area_widget.addWidget(
+            add_new_day_pb,
+            alignment=Qt.AlignmentFlag.AlignRight
+        )
+
+        for name, content in SCHOOL.settings.TIMETABLE_time_settings[
+            level_id
+        ].items():
             if name == "Everyday":
                 _add_everyday(False)
             else:
                 new_day_added(name, content)
-        
-        widget.addWidget(LabeledWidget("Period Amount", period_amt_edit), alignment=Qt.AlignmentFlag.AlignLeft)
-        widget.addWidget(LabeledWidget("Break Period   ", breakperiod_edit), alignment=Qt.AlignmentFlag.AlignLeft)
+
+        widget.addWidget(
+            LabeledWidget("Period Amount", period_amt_edit),
+            alignment=Qt.AlignmentFlag.AlignLeft
+        )
+
+        widget.addWidget(
+            LabeledWidget("Break Period   ", breakperiod_edit),
+            alignment=Qt.AlignmentFlag.AlignLeft
+        )
+
         widget.addSpacing(5)
-        widget.addWidget(dotw_button, alignment=Qt.AlignmentFlag.AlignRight)
-        widget.addWidget(SeperatorWidget(Qt.Orientation.Horizontal, 10, None, 1))
+
+        widget.addWidget(
+            dotw_button,
+            alignment=Qt.AlignmentFlag.AlignRight
+        )
+
+        widget.addWidget(
+            SeperatorWidget(Qt.Orientation.Horizontal, 10, None, 1)
+        )
+
         widget.addWidget(generate_button)
         widget.addWidget(scramble_button)
         widget.addWidget(clear_button)
-        widget.addWidget(SeperatorWidget(Qt.Orientation.Horizontal, 10, None, 1))
+
+        widget.addWidget(
+            SeperatorWidget(Qt.Orientation.Horizontal, 10, None, 1)
+        )
+
         widget.addWidget(randomize_button)
-        widget.addWidget(SeperatorWidget(Qt.Orientation.Horizontal, 10, None, 1))
+
+        widget.addWidget(
+            SeperatorWidget(Qt.Orientation.Horizontal, 10, None, 1)
+        )
+
         widget.addWidget(QLabel("<b>Combined Subjects</b>"))
-        widget.addWidget(self.combination_widgets[cls_level.id])
-        widget.addWidget(SeperatorWidget(Qt.Orientation.Horizontal, 10, None, 1))
+        widget.addWidget(self.combination_widgets[level_id])
+
+        widget.addWidget(
+            SeperatorWidget(Qt.Orientation.Horizontal, 10, None, 1)
+        )
+
         widget.addWidget(QLabel("<b>Period Timing</b>"))
         widget.addWidget(timing_area_widget)
-        
-        self.level_randomize_cbs[cls_level.id] = randomize_button
-        
+
+        self.level_randomize_cbs[level_id] = randomize_button
+
         _init = False
-        
+
         return widget
-    
+
+    # ------------------------------------------------------------------
+    # Add timetable level
+    # ------------------------------------------------------------------
+
     def add_timetable_level(self, cls_level: ClassLevel):
-        if cls_level.id not in SCHOOL.gen_data.combined_subjects:
-            SCHOOL.gen_data.combined_subjects[cls_level.id] = []
-        self.combination_widgets[cls_level.id] = CombinationEditor(self, cls_level)
-        
-        self.timetable_widgets[cls_level.id] = {}
-        
+        level_id = cls_level.id
+
+        if level_id not in SCHOOL.gen_data.combined_subjects:
+            SCHOOL.gen_data.combined_subjects[level_id] = []
+
+        self.combination_widgets[level_id] = CombinationEditor(
+            self,
+            cls_level
+        )
+
+        self.timetable_widgets[level_id] = {}
+
         body_widget = BaseWidget()
-        
+
         level_widget = WidgetDropdown(None, body_widget)
         level_widget.toogle()
-        
-        self.ttbl_day_trackers[cls_level.id] = {}
-        self.label_data[cls_level.id] = level_widget.title_label
-        self.classes_widget[cls_level.id] = level_widget, {}
-        
+
+        self.ttbl_day_trackers[level_id] = {}
+
+        self.label_data[level_id] = level_widget.title_label
+
+        self.classes_widget[level_id] = (
+            level_widget,
+            {}
+        )
+
         settings_menu_widget = self.make_class_level_settings(cls_level)
-        
-        level_widget.header.addWidget(IconToolBarOption(settings_menu_widget, title="☰"))
-        
-        self.central_widget.insertWidget(len(self.central_widget.getChildren()), level_widget)
-        
+
+        level_widget.header.addWidget(
+            IconToolBarOption(
+                settings_menu_widget,
+                title="☰"
+            )
+        )
+
+        self.central_widget.insertWidget(
+            len(self.central_widget.getChildren()),
+            level_widget
+        )
+
         self.update_class_level_name(cls_level)
-    
+
+    # ------------------------------------------------------------------
+    # Add timetable class
+    # ------------------------------------------------------------------
+
     def add_timetable_class(self, cls: Class):
+        cls_id = cls.id
+        level_id = cls.level.id
+
         def randomize(state: bool):
-            if state and next((False for cb in self.cls_randomize_cbs.values() if not cb.isChecked()), True):
-                self.level_randomize_cbs[cls.level.id].setChecked(True)
+            if state and all(
+                cb.isChecked()
+                for cb in self.cls_randomize_cbs.values()
+            ):
+                self.level_randomize_cbs[level_id].setChecked(True)
+
             else:
-                self.level_randomize_cbs[cls.level.id].blockSignals(True)
-                self.level_randomize_cbs[cls.level.id].setChecked(False)
-                self.level_randomize_cbs[cls.level.id].blockSignals(False)
-                
+                self.level_randomize_cbs[level_id].blockSignals(True)
+                self.level_randomize_cbs[level_id].setChecked(False)
+                self.level_randomize_cbs[level_id].blockSignals(False)
+
                 self.settings_widget.randomize_button.blockSignals(True)
                 self.settings_widget.randomize_button.setChecked(False)
                 self.settings_widget.randomize_button.blockSignals(False)
-            
-            SCHOOL.gen_data.randomize[cls.id] = state
-            
+
+            SCHOOL.gen_data.randomize[cls_id] = state
+
             if not _init:
                 self.window().saved_state_changed.emit(True)
-        
+
         def _generate():
-            try:
-                cls.timetable.generate(self.timetable_widgets[cls.level.id][cls.id])
-            except TimetableGeneratorError as e:
-                if not self.is_yes_msg_box(e.__class__.__name__, str(e) + "\n\nWould you still like to keep the timetable the way it is?"):
-                    clear_button.clicked.emit(True)
-        
+            cls.timetable.generate(
+                self.timetable_widgets[level_id][cls_id]
+            )
+
+        def _scramble():
+            cls.timetable.scramble(
+                self.timetable_widgets[level_id][cls_id]
+            )
+
+        def _clear():
+            timetable.clear_timetable()
+
         def generate_timetable():
-            if cls.id not in self.class_generator_threads:
-                if not self.is_yes_msg_box(
-                    "Action Irreversible",
-                    "This action cannot be reversed\n"
-                    "All information for this class will be overwritten"
-                ):
-                    return
-                
-                timetable.clear_timetable()
-                
-                self.class_generator_threads[cls.id] = Thread(_generate, self.window())
-                self.class_generator_threads[cls.id].finished.connect(lambda: self.class_generator_threads.pop(cls.id))
-                self.class_generator_threads[cls.id].start()
-                
+            if self._generation_is_running():
+                QMessageBox.warning(
+                    self,
+                    "Generation Already Running",
+                    "Another timetable operation is currently running."
+                )
                 return
-            
-            QMessageBox.critical(self, "Threading Error", "Level is already being generated")
-        
-        def scramble_timetable():
-            if cls.id not in self.class_generator_threads:
-                if not self.is_yes_msg_box(
-                    "Action Irreversible",
-                    "This action cannot be reversed\n"
-                    "All information for this class will be overwritten"
-                ):
-                    return
-                
-                timetable.clear_timetable()
-                
-                self.class_generator_threads[cls.id] = Thread(lambda: cls.timetable.scramble(self.timetable_widgets[cls.level.id][cls.id]), self.window())
-                self.class_generator_threads[cls.id].finished.connect(lambda: self.class_generator_threads.pop(cls.id))
-                self.class_generator_threads[cls.id].start()
-                
-                return
-            
-            QMessageBox.critical(self, "Threading Error", "Level is already being generated")
-        
-        def clear_timetable():
+
             if not self.is_yes_msg_box(
                 "Action Irreversible",
-                "This action cannot be reversed\n"
-                "All information for this level will be overwritten"
+                "This action cannot be reversed.\n"
+                "All information for this class will be overwritten."
             ):
                 return
-            
+
             timetable.clear_timetable()
-        
+
+            self._start_generation(
+                ("class", cls_id),
+                _generate,
+                [timetable],
+                _clear
+            )
+
+        def scramble_timetable():
+            if self._generation_is_running():
+                QMessageBox.warning(
+                    self,
+                    "Generation Already Running",
+                    "Another timetable operation is currently running."
+                )
+                return
+
+            if not self.is_yes_msg_box(
+                "Action Irreversible",
+                "This action cannot be reversed.\n"
+                "All information for this class will be overwritten."
+            ):
+                return
+
+            timetable.clear_timetable()
+
+            self._start_generation(
+                ("class", cls_id),
+                _scramble,
+                [timetable],
+                _clear
+            )
+
+        def clear_timetable():
+            if self._generation_is_running():
+                QMessageBox.warning(
+                    self,
+                    "Operation Running",
+                    "You cannot clear the timetable while it is being generated."
+                )
+                return
+
+            if not self.is_yes_msg_box(
+                "Action Irreversible",
+                "This action cannot be reversed.\n"
+                "All information for this class will be overwritten."
+            ):
+                return
+
+            timetable.clear_timetable()
+
+        # --------------------------------------------------------------
+        # Class settings UI
+        # --------------------------------------------------------------
+
         settings_menu = BaseWidget()
         settings_menu.setWindowFlags(Qt.WindowType.Popup)
-        
-        toogle_button = IconToolBarOption(settings_menu, title="☰")
-        
+
+        toogle_button = IconToolBarOption(
+            settings_menu,
+            title="☰"
+        )
+
         widget = BaseWidget()
         widget.setProperty("class", "TimetableWidget")
-        
+
         class_header = BaseWidget(QHBoxLayout)
         class_header.setProperty("class", "NoBackground")
         class_header.setContentsMargins(0, 0, 0, 0)
-        
+
         class_name_label = QLabel()
         class_name_label.setProperty("class", "Title")
-        self.label_data[cls.id] = class_name_label
-        
+
+        self.label_data[cls_id] = class_name_label
+
         class_header.addWidget(class_name_label)
         class_header.addStretch()
         class_header.addWidget(toogle_button)
-        
-        # Create timetable
+
         class_widget = BaseWidget(QHBoxLayout)
         class_widget.setProperty("class", "NoBackground")
-        
+
         sidebar_widget = BaseWidget()
         sidebar_widget.setProperty("class", "NoBackground")
-        
+
         timetable = ClassTimetable(cls, self)
-        self.timetable_widgets[cls.level.id][cls.id] = timetable
-        
+
+        self.timetable_widgets[level_id][cls_id] = timetable
+
         generate_button = QPushButton("Generate")
         generate_button.clicked.connect(generate_timetable)
-        
+
         scramble_button = QPushButton("Scramble")
         scramble_button.clicked.connect(scramble_timetable)
-        
+
         clear_button = QPushButton("Clear")
         clear_button.clicked.connect(clear_timetable)
-        
+
         randomize_button = QCheckBox("Randomize")
         randomize_button.clicked.connect(randomize)
+
         _init = True
-        if SCHOOL.gen_data.randomize.get(cls.id, False):
+
+        if SCHOOL.gen_data.randomize.get(cls_id, False):
             randomize_button.click()
+
         _init = False
-        
+
         settings_menu.addWidget(generate_button)
         settings_menu.addWidget(scramble_button)
         settings_menu.addWidget(clear_button)
         settings_menu.addSpacing(20)
         settings_menu.addWidget(randomize_button)
-        
+
         class_widget.addWidget(timetable)
         class_widget.addWidget(sidebar_widget)
-        
-        sidebar_widget.addWidget(timetable.remainder_widget, alignment=Qt.AlignmentFlag.AlignHCenter)
-        
+
+        sidebar_widget.addWidget(
+            timetable.remainder_widget,
+            alignment=Qt.AlignmentFlag.AlignHCenter
+        )
+
         widget.addWidget(class_header)
         widget.addWidget(class_widget)
-        
-        self.classes_widget[cls.level.id][0].widget.addWidget(widget)
-        self.classes_widget[cls.level.id][1][cls.id] = widget
-        self.cls_randomize_cbs[cls.id] = randomize_button
-        
+
+        self.classes_widget[level_id][0].widget.addWidget(widget)
+        self.classes_widget[level_id][1][cls_id] = widget
+
+        self.cls_randomize_cbs[cls_id] = randomize_button
+
         self.update_class_name(cls)
-    
+
+    # ------------------------------------------------------------------
+    # Delete timetable level/class
+    # ------------------------------------------------------------------
+
     def delete_timetable_level(self, cls_level_id: ID):
-        self.central_widget.removeWidget(self.classes_widget[cls_level_id][0])
+        if self._generation_is_running():
+            return
+
+        self.central_widget.removeWidget(
+            self.classes_widget[cls_level_id][0]
+        )
+
         self.classes_widget[cls_level_id][0].deleteLater()
-        
+
         self.classes_widget.pop(cls_level_id)
         self.everyday_widgets.pop(cls_level_id)
+
         ttbl_content = self.timetable_widgets.pop(cls_level_id)
-        
+
         self.combination_widgets.pop(cls_level_id)
         self.level_randomize_cbs.pop(cls_level_id)
-        
+
         for cls_id in ttbl_content:
-            self.cls_randomize_cbs.pop(cls_id)
-    
+            self.cls_randomize_cbs.pop(cls_id, None)
+            self.label_data.pop(cls_id, None)
+
+        self.label_data.pop(cls_level_id, None)
+        self.ttbl_day_trackers.pop(cls_level_id, None)
+
     def delete_timetable_class(self, cls: Class):
-        self.classes_widget[cls.level.id][0].widget.removeWidget(self.classes_widget[cls.level.id][1][cls.id])
-        self.classes_widget[cls.level.id][1][cls.id].deleteLater()
-        
-        self.timetable_widgets[cls.level.id].pop(cls.id)
-        self.classes_widget[cls.level.id][1].pop(cls.id)
-        self.cls_randomize_cbs.pop(cls.id)
-    
+        if self._generation_is_running():
+            return
+
+        level_id = cls.level.id
+        cls_id = cls.id
+
+        self.classes_widget[level_id][0].widget.removeWidget(
+            self.classes_widget[level_id][1][cls_id]
+        )
+
+        self.classes_widget[level_id][1][cls_id].deleteLater()
+
+        self.timetable_widgets[level_id].pop(cls_id)
+        self.classes_widget[level_id][1].pop(cls_id)
+
+        self.cls_randomize_cbs.pop(cls_id, None)
+        self.label_data.pop(cls_id, None)
+
+    # ------------------------------------------------------------------
+    # Update names and subjects
+    # ------------------------------------------------------------------
+
     def update_class_level_name(self, class_level: ClassLevel):
-        self.label_data[class_level.id].setText(f"<span style='font-size: 40px'>{class_level.name.full()}</span>")
-    
+        self.label_data[class_level.id].setText(
+            f"<span style='font-size: 40px'>"
+            f"{class_level.name.full()}"
+            f"</span>"
+        )
+
     def update_class_name(self, cls: Class):
         self.label_data[cls.id].setText(cls.name)
 
-    def update_subject_name(self, subject: Subject | CombinedSubject, cls: Optional[Class] = None):
+    def update_subject_name(
+        self,
+        subject: Subject | CombinedSubject,
+        cls: Optional[Class] = None
+    ):
         if cls is None:
             for lvl_id, lvl_ttbl_widgets in self.timetable_widgets.items():
                 class_level = SCHOOL.class_levels[lvl_id]
-                
+
                 if subject.id not in class_level.subjects_occurence:
                     continue
-                
+
                 for ttbl in lvl_ttbl_widgets.values():
                     if subject.id not in ttbl.cls.subjects:
                         continue
-                    
+
                     ttbl.update_subject_name(subject)
+
         else:
-            self.timetable_widgets[cls.level.id][cls.id].update_subject_name(subject)
-
-
+            self.timetable_widgets[cls.level.id][cls.id].update_subject_name(
+                subject
+            )

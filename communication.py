@@ -1,4 +1,8 @@
 
+"""`Name:Type(Data)|...|...`
+Ex: iud:s(123ABC)|timeout:n(5.0)|values:l(1,2,3,4,5)
+"""
+
 import serial, requests, websockets
 import queue
 import threading
@@ -13,10 +17,8 @@ from widgets.base import *
 from widgets.user_interface import *
 
 
+
 _T = TypeVar("_T")
-
-
-"Name:Variable-Type(Data)|...|..."
 
 
 SERVER_URL = "http://127.0.0.1:8000"
@@ -134,16 +136,18 @@ class CommDevice:
             return float(data)
         if len(data) < 3 or "(" not in data or not data.endswith(")"):
             raise ValueError(f"Malformed typed value: {data!r}")
+        
         var_type, value = data.split("(", 1)
         value = value[:-1]
         if var_type == "s":
-            return value
+            return str(value)
         if var_type == "n":
-            return float(value)
+            return float(value) if "." in value else int(value)
         if var_type == "l":
             if not value.strip():
                 return []
-            return [float(part.strip()) for part in value.split(",")]
+            return [self._process_sub_data(part.strip()) for part in value.split(",")]
+        
         raise ValueError(f"Type ({var_type}) is not valid")
     
     def _crashed(self, error):
@@ -158,20 +162,6 @@ class CommDevice:
     def get_options(self):
         raise NotImplementedError()
     
-    def exec_data_point(self, all_data: dict[str, Any]):
-        for key, value in all_data.items():
-            for registered_key, signal in self.data_points:
-                if isinstance(registered_key, str):
-                    if key == registered_key:
-                        signal.emit(value)
-                elif key in registered_key:
-                    # A multi-key data point is emitted only when all its values
-                    # arrive in the same received message.
-                    pass
-        for registered_key, signal in self.data_points:
-            if isinstance(registered_key, list) and all(k in all_data for k in registered_key):
-                signal.emit([all_data[k] for k in registered_key])
-    
     def init_process_data(self, data: bytes):
         return data.decode("utf-8", errors="replace").strip().removesuffix("|").strip()
     
@@ -185,13 +175,41 @@ class CommDevice:
         if self.is_connected and isinstance(msg, str):
             self.msg_buffer.put(msg)
     
-    def set_data_point(self, key: int | str | list[str], signal: pyBoundSignal):
+    def set_data_point(self, key, signal: pyBoundSignal):
         if isinstance(key, str):
-            self.data_points.append((key, signal))
+            entry = (key, signal)
+
         elif isinstance(key, (list, set, tuple)):
-            self.data_points.append((list(key), signal))
+            entry = (list(key), signal)
+
         else:
             raise TypeError(f"Bad key type: {type(key)}")
+
+        with self._data_lock:
+            self.data_points.append(entry)
+    
+    def remove_data_point(self, signal: pyBoundSignal):
+        with self._data_lock:
+            self.data_points = [
+                (key, registered_signal)
+                for key, registered_signal in self.data_points
+                if registered_signal is not signal
+            ]
+    
+    def exec_data_point(self, all_data: dict[str, Any]):
+        with self._data_lock:
+            for key, value in all_data.items():
+                for registered_key, signal in self.data_points:
+                    if isinstance(registered_key, str):
+                        if key == registered_key:
+                            signal.emit(value)
+
+            for registered_key, signal in self.data_points:
+                if (
+                    isinstance(registered_key, list)
+                    and all(key in all_data for key in registered_key)
+                ):
+                    signal.emit([all_data[key] for key in registered_key])
     
     def should_stop(self):
         thread = QThread.currentThread()
@@ -216,12 +234,16 @@ class CommDevice:
     
     def stop_connection(self):
         self._stop_event.set()
-        self.is_connected = False
+
         thread = self.connection_thread
+
         if thread is not None and thread.isRunning():
             thread.requestInterruption()
-            thread.quit()
-        self.connection_changed.emit(False)
+
+        else:
+            self.is_connected = False
+            self.is_connecting = False
+            self.connection_changed.emit(False)
     
     def _set_connected(self, connected: bool):
         self.is_connected = connected
@@ -242,13 +264,14 @@ class CommDevices:
 class BaseCommSystem:
     def __init__(self, window: QMainWindow, devices: CommDevices, error_func: Callable[[Exception], None]):
         self.window = window
-
         self.devices = devices
-
-
         self.error_func = error_func
+        
+        self.data_points = []
     
     def set_data_point(self, key: int | str | list[str], signal: pyBoundSignal):
+        self.data_points.append((key, signal))
+        
         for device in self.devices.all():
             device.set_data_point(key, signal)
     
@@ -269,26 +292,27 @@ class CommSetupDialog(BaseDialogWidget):
 
         self.main_widget = TabViewWidget()
 
-        self.ble_devices_widget = BLE_DevicesWidget(self.comm_system.devices.ble_devices, self)
+        # self.ble_devices_widget = BLE_DevicesWidget(self.comm_system.devices.ble_devices, self)
 
         self.main_widget.add("Serial Connection", SerialPort_DevicesWidget(self.comm_system.devices.serial_port_devices, self))
-        self.main_widget.add("BLE Connection", self.ble_devices_widget)
+        # self.main_widget.add("BLE Connection", self.ble_devices_widget)
         self.main_widget.add("API Connection", Server_DevicesWidget(self.comm_system.devices.server_devices, self))
 
         self.addWidget(self.main_widget)
     
     def thread_safe_close_event(self, event: QCloseEvent):
-        if self.ble_devices_widget.shutdown():
-            event.accept()
-            return
-        event.ignore()
-        thread = self.ble_devices_widget.discovery_thread
-        if thread is not None:
-            try:
-                thread.finished.disconnect(self._close_after_discovery)
-            except (TypeError, RuntimeError):
-                pass
-            thread.finished.connect(self._close_after_discovery)
+        pass
+        # if self.ble_devices_widget.shutdown():
+        #     event.accept()
+        #     return
+        # event.ignore()
+        # thread = self.ble_devices_widget.discovery_thread
+        # if thread is not None:
+        #     try:
+        #         thread.finished.disconnect(self._close_after_discovery)
+        #     except (TypeError, RuntimeError):
+        #         pass
+        #     thread.finished.connect(self._close_after_discovery)
     
     def closeEvent(self, a0):
         self.thread_safe_close_event(a0)
@@ -384,6 +408,9 @@ class DevicesWidget[_T](BaseWidget):
         self.device_widgets.append(device_widget)
 
         self.main_widget.insertWidget(len(self.main_widget.getChildren()), device_widget)
+        
+        for key, signal in self._parent.comm_system.data_points:
+            device.set_data_point(key, signal)
 
 
 @dataclass
@@ -420,6 +447,8 @@ class SerialPortDevice(CommDevice):
                         if response == password:
                             authenticated = True
                             break
+                        else:
+                            raise PasswordException(f"Password authentication failed. Received unexpected response: {response!r}")
                     time.sleep(0.05)
                 if authenticated:
                     break
@@ -665,7 +694,6 @@ class SerialPortDeviceWidget(DeviceWidget[SerialPortDevice]):
 
     def _pswd_edited(self, text: str):
         self.device.pswd = text.strip() or None
-
 
     def _connection_changed(self, connected: bool):
         self.main_widget.setDisabled(connected)

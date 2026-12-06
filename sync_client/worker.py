@@ -49,6 +49,5 @@ class SyncWorker(QThread):
             })
         except requests.RequestException as exc:
             self.failed.emit(str(exc))
-            traceback.print_exception(exc)
         except Exception as exc:
             self.failed.emit(f"Unexpected sync error: {exc}")

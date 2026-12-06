@@ -117,6 +117,7 @@ class Settings:
     
     ID_index: int
     auto_save: bool
+    sync_enabled: bool
 
 @dataclass
 class ConnectionManager:
@@ -144,7 +145,7 @@ class School:
                 0, "PNG"
             ),
             AttendanceExportSettings(None, None, "CSV", [False, False, False, False, False, False]),
-            {}, 0, False
+            {}, 0, False, False
         )
         self.attendance = AppData(
             prefect_attendance_time_settings = StaffAttendanceTimeSettings(
@@ -326,9 +327,10 @@ class School:
         subjects_template = "\n".join([subject.template(self) for subject in self.subjects.values()])
         teachers_template = "\n".join([teacher.template(self) for teacher in self.teachers.values()])
         cls_lvls_template = "--".join([cls_lvl.template(self) for cls_lvl in self.class_levels.values()])
-        prefects_template = ", ".join([f"({post_id} - {post})" for post_id, post in self.posts.items()]) + "\n" + "\n".join([prefect.template(self) for prefect in self.prefects.values()])
+        posts_template = ", ".join([f"({post_id} - {post})" for post_id, post in self.posts.items()])
+        prefects_template = "\n".join([prefect.template(self) for prefect in self.prefects.values()])
         
-        return f"{subjects_template}\n---\n{teachers_template}\n---\n{cls_lvls_template}\n---\n{prefects_template}"
+        return f"{subjects_template}\n---\n{teachers_template}\n---\n{cls_lvls_template}\n---\n{posts_template if posts_template else "_"}\n{prefects_template}"
     
     @staticmethod
     def from_template(template: str):
@@ -341,35 +343,38 @@ class School:
         subject_str_split = subject_str.strip().split("\n")
         
         for subj_template in subject_str_split:
-            if ":" not in subj_template:
+            if subj_template and "(" not in subj_template and ")" not in subj_template:
                 subject = Subject.from_template(subj_template.strip(), school)
                 
                 school.subjects.add(subject)
         
         for i, subj_template in enumerate(subject_str_split):
-            if ":" in subj_template:
+            if subj_template and "(" in subj_template and ")" in subj_template:
                 combinded_subject = CombinedSubject.from_template(subj_template.strip(), school)
                 
                 school.subjects.add(combinded_subject, i)
         
         for teacher_template in teacher_str.strip().split("\n"):
-            teacher = Teacher.from_template(teacher_template.strip(), school)
-            
-            school.teachers.add(teacher)
+            if teacher_template:
+                teacher = Teacher.from_template(teacher_template.strip(), school)
+                
+                school.teachers.add(teacher)
         
         for cls_lvl_template in cls_lvl_str.strip().split("--"):
-            cls_lvl = ClassLevel.from_template(cls_lvl_template.strip(), school)
-            
-            school.class_levels.add(cls_lvl)
+            if cls_lvl_template:
+                cls_lvl = ClassLevel.from_template(cls_lvl_template.strip(), school)
+                
+                school.class_levels.add(cls_lvl)
         
         posts_template, *prefect_str_list = full_prefect_str.strip().split("\n")
         
-        school.posts = {ID(post_data[0].strip()): post_data[1].strip() for post_template in posts_template.strip().split(",") if (post_data := post_template.strip().removeprefix("(").removesuffix(")").split("-"))}
+        school.posts = {ID(post_data[0].strip()): post_data[1].strip() for post_template in posts_template.strip().split(",") if (post_data := post_template.strip().removeprefix("(").removesuffix(")").split("-"))} if posts_template.strip() != "_" else {}
         
         for prefect_template in prefect_str_list:
-            prefect = Prefect.from_template(prefect_template.strip(), school)
-            
-            school.prefects.add(prefect)
+            if prefect_template:
+                prefect = Prefect.from_template(prefect_template.strip(), school)
+                
+                school.prefects.add(prefect)
         
         return school
 
@@ -383,7 +388,7 @@ def NEW_ID():
 
 def NEW_CLASS_ID(class_level_id: ID):
     SCHOOL.settings.ID_index += 1
-    _id = CLASS_ID(uuid4())
+    _id = CLASS_ID(str(uuid4()).replace("-", ""))
     
     _id.class_level_id = class_level_id
     

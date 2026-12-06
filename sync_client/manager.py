@@ -1,7 +1,6 @@
 
 from __future__ import annotations
 
-import traceback
 from typing import Any, Callable, Optional
 from uuid import uuid4
 
@@ -92,6 +91,9 @@ class SyncManager(QObject):
                 raise ValueError("record_id cannot be empty.")
             
             operation.data = data
+            
+            self.state.pending_operations.remove(operation)
+            self.state.pending_operations.append(operation)
         else:
             self.queue_operation(action, record_id, data)
     
@@ -173,7 +175,7 @@ class SyncManager(QObject):
                 f"Could not apply or store synchronized data: {exc}"
             )
             self.sync_status_changed.emit("Synchronization processing failed", 2)
-            traceback.print_exception(exc)
+            
             return
 
         if remote_changes:

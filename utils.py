@@ -58,35 +58,6 @@ def validate_and_determine_check_state(period: Period, cin: Time, cout: Time, ci
 class Thread(QThread):
     crashed = pySignal(Exception)
 
-    def __init__(self, func: Optional[Callable] = None,
-                 main_window: Optional[QMainWindow] = None):
-        super().__init__()
-        self.setParent(None)
-        self.main_window = main_window
-        self.func = func or (lambda: None)
-
-    def run(self):
-        try:
-            self.func()
-        except Exception as error:
-            self.crashed.emit(error)
-            if self.main_window is not None:
-                signal = getattr(self.main_window, "crashed_signal", None)
-                if signal is not None:
-                    signal.emit(error)
-
-    def stop(self, timeout: int = 2000) -> bool:
-        """Request cooperative shutdown and wait up to timeout milliseconds."""
-        if not self.isRunning():
-            return True
-        self.requestInterruption()
-        self.quit()
-        return self.wait(timeout)
-
-
-class Thread(QThread):
-    crashed = pySignal(Exception)
-
     def __init__(
         self,
         func: Optional[Callable] = None,
@@ -99,6 +70,8 @@ class Thread(QThread):
         self.main_window = main_window
         self.func = func or (lambda: None)
 
+        self.task_id = None
+
     def run(self):
         try:
             self.func()
@@ -113,11 +86,6 @@ class Thread(QThread):
                     signal.emit(error)
 
     def stop(self, timeout: int = 2000) -> bool:
-        """
-        Request cooperative shutdown.
-
-        Returns True if the thread has stopped within the timeout.
-        """
         if not self.isRunning():
             return True
 
@@ -125,6 +93,7 @@ class Thread(QThread):
         self.quit()
 
         return self.wait(timeout)
+
 
 class FileManager:
     def __init__(self, parent: QWidget, export_parent: QWidget, path: Optional[str], file_filter: str):

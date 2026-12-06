@@ -1,6 +1,7 @@
 
 import math
 import random
+import copy
 import importlib
 from dataclasses import dataclass
 
@@ -110,7 +111,7 @@ class Subject(Entry):
                         if self.id != s.id:
                             continue
                         
-                        if teacher is None or s.teacher.id == teacher.id:
+                        if teacher is None or (s.teacher is not None and s.teacher.id == teacher.id):
                             s_periods.append((s.teacher, day, i + 1))
             elif (comb_subjects := [s for s in cls.subjects.values() if isinstance(s, CombinedSubject) and self.id in s.classes]):
                 for comb_subj in comb_subjects:
@@ -121,7 +122,7 @@ class Subject(Entry):
                                     continue
                                 s_teacher = next((s_s.teacher for s_s in s.subjects if self.id == s_s.id), None)
                                 
-                                if teacher is None or s_teacher is None or s_teacher.id == teacher.id:
+                                if teacher is None or (s_teacher is not None and s_teacher.id == teacher.id):
                                     s_periods.append((s_teacher, day, i + 1))
         
         return s_periods
@@ -204,7 +205,12 @@ class CombinedSubject(Entry):
     def from_template(template: str, school):
         subjects = list(school.subjects.values())
         
-        name_and_id, sub_subject_templates = template.split(":")
+        if ":" in template:
+            name_and_id, sub_subject_templates = template.split(":")
+        else:
+            name_and_id = template
+            sub_subject_templates = ""
+        
         name_and_id = name_and_id.strip().removeprefix("(").removesuffix(")")
         
         if "-" in name_and_id:
@@ -213,7 +219,7 @@ class CombinedSubject(Entry):
             id = name_and_id.strip()
             name = ""
         
-        sub_subjects = [subjects[int(s_index) - 1] for s_index in sub_subject_templates.split()]
+        sub_subjects = [subjects[int(s_index) - 1] for s_index in sub_subject_templates.split()] if sub_subject_templates else []
         
         if name.strip():
             first, abbrev = name.strip(), None
@@ -303,7 +309,12 @@ class Staff(Entry):
     
     @staticmethod
     def info_template_from_template(template: str):
-        name_ids_info, info_template = template.split(":")
+        if ":" in template:
+            name_ids_info, info_template = template.split(":")
+        else:
+            name_ids_info = template
+            info_template = ""
+        
         name, id, iud, img_path = Staff.from_name_template(name_ids_info.strip().removeprefix("(").removesuffix(")"))
         
         return name, id, iud, img_path, info_template
@@ -363,7 +374,7 @@ class Prefect(Staff):
                 for day_duties in
                 duties.strip().removeprefix("(").removesuffix(")").strip().split("|")
                 if len(v := day_duties.strip().split("-")) == 2
-            }
+            } if duties.strip() else {}
         )
 @dataclass
 class Teacher(Staff):
@@ -381,7 +392,7 @@ class Teacher(Staff):
         
         name, id, iud, img_path, subjects_template = Staff.info_template_from_template(template)
         
-        return Teacher(id, name, iud, img_path, [], {s.id: s for subject_index in subjects_template.split() if (s := subjects[int(subject_index) - 1])}, [])
+        return Teacher(id, name, iud, img_path, [], {s.id: s for subject_index in subjects_template.split() if (s := subjects[int(subject_index) - 1])} if subjects_template else {}, [])
 
 
 class Class:
@@ -467,7 +478,11 @@ class Class:
         subjects = list(school.subjects.values())
         teachers = list(school.teachers.values())
         
-        name_and_id, subjects_template = cls_template.split(":")
+        if ":" in cls_template:
+            name_and_id, subjects_template = cls_template.split(":")
+        else:
+            name_and_id = cls_template
+            subjects_template = ""
         
         name, _id = name_and_id.strip().removeprefix("(").removesuffix(")").split("-")
         
@@ -478,66 +493,67 @@ class Class:
         
         cls = Class(_id, name.strip(), class_level, cls_subjects)
         
-        for subject_template in subjects_template.split():
-            if not (subject_template.startswith("(") and subject_template.endswith(")")) and "." not in subject_template and subject_template.count("/") <= 1:
-                if subject_template.count("/") == 0:
-                    subject = subjects[int(subject_template) - 1]
-                elif subject_template.count("/") == 1:
-                    str_teacher_index, teacher_subject_sub_index = subject_template.split("/")
+        if subjects_template:
+            for subject_template in subjects_template.split():
+                if not (subject_template.startswith("(") and subject_template.endswith(")")) and "." not in subject_template and subject_template.count("/") <= 1:
+                    if subject_template.count("/") == 0:
+                        subject = subjects[int(subject_template) - 1]
+                    elif subject_template.count("/") == 1:
+                        str_teacher_index, teacher_subject_sub_index = subject_template.split("/")
+                        
+                        teacher = teachers[int(str_teacher_index) - 1]
+                        subject = list(teacher.subjects.values())[int(teacher_subject_sub_index) - 1]
                     
-                    teacher = teachers[int(str_teacher_index) - 1]
-                    subject = list(teacher.subjects.values())[int(teacher_subject_sub_index) - 1]
-                
-                assert isinstance(subject, Subject)
-                
-                if cls.id not in subject.classes:
-                    subject.classes[cls.id] = cls
-                
-                if subject.id not in cls.subjects:
-                    cls.subjects[subject.id] = subject.passCopy()
-                
-                if subject_template.count("/") == 1:
-                    cls.subjects[subject.id].teacher = teacher
-            else:
-                c_subject_index, *sub_subjects_info = subject_template.removeprefix("(").removesuffix(")").split("/")
-                
-                c_subject = subjects[int(c_subject_index) - 1]
-                
-                assert isinstance(c_subject, CombinedSubject)
-                
-                for sub_subject_index_info in sub_subjects_info:
-                    sub_subject_index_info = sub_subject_index_info.strip()
+                    assert isinstance(subject, Subject)
                     
-                    if "." in sub_subject_index_info:
-                        sub_subject_index, sub_subject_teacher_index = sub_subject_index_info.split(".")
+                    if cls.id not in subject.classes:
+                        subject.classes[cls.id] = cls
+                    
+                    if subject.id not in cls.subjects:
+                        cls.subjects[subject.id] = subject.passCopy()
+                    
+                    if subject_template.count("/") == 1:
+                        cls.subjects[subject.id].teacher = teacher
+                else:
+                    c_subject_index, *sub_subjects_info = subject_template.removeprefix("(").removesuffix(")").split("/")
+                    
+                    c_subject = subjects[int(c_subject_index) - 1]
+                    
+                    assert isinstance(c_subject, CombinedSubject)
+                    
+                    for sub_subject_index_info in sub_subjects_info:
+                        sub_subject_index_info = sub_subject_index_info.strip()
                         
-                        sub_subject = c_subject.subjects[int(sub_subject_index) - 1]
-                        teacher = teachers[int(sub_subject_teacher_index) - 1]
-                        
-                        assert sub_subject.id in teacher.subjects
-                        
-                        if cls.id not in sub_subject.classes:
-                            sub_subject.classes[cls.id] = cls
-                        
-                        if cls.id not in c_subject.classes[sub_subject.id]:
-                            c_subject.classes[sub_subject.id][cls.id] = cls
-                        
-                        if c_subject.id not in cls.subjects:
-                            cls_c_subject = cls.subjects[c_subject.id] = c_subject.passCopy()
-                        
-                        cls_sub_subject = next(s for s in cls_c_subject.subjects if s.id == sub_subject.id)
-                        cls_sub_subject.teacher = teacher
-                    else:
-                        sub_subject = c_subject.subjects[int(sub_subject_index_info) - 1]
-                        
-                        if cls.id not in sub_subject.classes:
-                            sub_subject.classes[cls.id] = cls
-                        
-                        if cls.id not in c_subject.classes[sub_subject.id]:
-                            c_subject.classes[sub_subject.id][cls.id] = cls
-                        
-                        if c_subject.id not in cls.subjects:
-                            cls.subjects[c_subject.id] = c_subject.passCopy()
+                        if "." in sub_subject_index_info:
+                            sub_subject_index, sub_subject_teacher_index = sub_subject_index_info.split(".")
+                            
+                            sub_subject = c_subject.subjects[int(sub_subject_index) - 1]
+                            teacher = teachers[int(sub_subject_teacher_index) - 1]
+                            
+                            assert sub_subject.id in teacher.subjects
+                            
+                            if cls.id not in sub_subject.classes:
+                                sub_subject.classes[cls.id] = cls
+                            
+                            if cls.id not in c_subject.classes[sub_subject.id]:
+                                c_subject.classes[sub_subject.id][cls.id] = cls
+                            
+                            if c_subject.id not in cls.subjects:
+                                cls_c_subject = cls.subjects[c_subject.id] = c_subject.passCopy()
+                            
+                            cls_sub_subject = next(s for s in cls_c_subject.subjects if s.id == sub_subject.id)
+                            cls_sub_subject.teacher = teacher
+                        else:
+                            sub_subject = c_subject.subjects[int(sub_subject_index_info) - 1]
+                            
+                            if cls.id not in sub_subject.classes:
+                                sub_subject.classes[cls.id] = cls
+                            
+                            if cls.id not in c_subject.classes[sub_subject.id]:
+                                c_subject.classes[sub_subject.id][cls.id] = cls
+                            
+                            if c_subject.id not in cls.subjects:
+                                cls.subjects[c_subject.id] = c_subject.passCopy()
         
         cls.timetable = Timetable.from_template(ttbl_template, cls, school)
         
@@ -604,17 +620,18 @@ class ClassLevel(Entry):
             for s_id, s in cls.subjects.items():
                 assert s_id in cls_level.subjects_occurence, f"{s.cls_name()} is in {cls.level.name.full()} {cls.name} and it is not declared in the {cls_level.name.full()} level"
             
-            for s_id in cls_level.subjects_occurence:
-                s = school.subjects[s_id]
-                
-                if isinstance(s, Subject):
-                    if cls.id in s.classes:
-                        break
-                elif isinstance(s, CombinedSubject):
-                    if next((True for clses in s.classes.values() if cls.id in clses), False):
-                        break
-            else:
-                raise AssertionError(f"{s.cls_name()} is never used in any of the {cls_level.name.full()} level classes")
+            if cls_level.subjects_occurence:
+                for s_id in cls_level.subjects_occurence:
+                    s = school.subjects[s_id]
+                    
+                    if isinstance(s, Subject):
+                        if cls.id in s.classes:
+                            break
+                    elif isinstance(s, CombinedSubject):
+                        if next((True for clses in s.classes.values() if cls.id in clses), False):
+                            break
+                else:
+                    raise AssertionError(f"{s.cls_name()} is never used in any of the {cls_level.name.full()} level classes")
         
         return cls_level
 
@@ -969,3 +986,974 @@ class Timetable:
         
         return timetable
 
+
+class Timetable:
+    def __init__(
+        self,
+        cls: Class,
+        class_levels: dict[ID, ClassLevel],
+        gen_data: GeneratingData
+    ):
+        self.cls = cls
+        self.gen_data = gen_data
+        self.class_levels = class_levels
+
+        self.table: dict[
+            str,
+            list[Subject | CombinedSubject | BreakPeriod | FreePeriod]
+        ] = {
+            d: [
+                BreakPeriod()
+                if i + 1 == cls.level.break_period
+                else FreePeriod()
+                for i in range(cls.level.period_amount)
+            ]
+            for d in cls.level.weekdays
+        }
+
+        self.table_remains: list[Subject | CombinedSubject] = []
+
+        self._log_data: dict = {}
+
+        self._rebuild_remains()
+
+    # ---------------------------------------------------------
+    # BASIC HELPERS
+    # ---------------------------------------------------------
+
+    @staticmethod
+    def _has_teacher(subject):
+        if isinstance(subject, Subject):
+            return subject.teacher is not None
+
+        return any(s.teacher is not None for s in subject.subjects)
+
+    @staticmethod
+    def _teacher_ids(subject) -> set:
+        if isinstance(subject, Subject):
+            return (
+                {subject.teacher.id}
+                if subject.teacher is not None
+                else set()
+            )
+
+        return {
+            s.teacher.id
+            for s in subject.subjects
+            if s.teacher is not None
+        }
+
+    def _get_occurrence(self, s_id):
+        return self.cls.level.subjects_occurence.get(s_id)
+
+    def _get_subject_positions(self, periods, s_id):
+        return [
+            i
+            for i, period in enumerate(periods)
+            if period.id == s_id
+        ]
+
+    def _record_rejection(self, s_id, day, p_index, reason):
+        self._log_data.setdefault(s_id, []).append(
+            ((day, p_index + 1), reason)
+        )
+
+    def _is_combined_pair(
+        self,
+        s_id,
+        other_subject_id,
+        other_class_level_id,
+        other_class_id
+    ):
+        if self.cls.level.id != other_class_level_id:
+            return False
+
+        combined_subjects = self.gen_data.combined_subjects.get(
+            self.cls.level.id,
+            []
+        )
+
+        for subject_ids, class_ids in combined_subjects:
+            if (
+                s_id in subject_ids
+                and other_subject_id in subject_ids
+                and self.cls.id in class_ids
+                and other_class_id in class_ids
+            ):
+                return True
+
+        return False
+
+    # ---------------------------------------------------------
+    # TABLE REMAINS
+    # ---------------------------------------------------------
+
+    def _rebuild_remains(self):
+        """
+        Reconstructs the list of subjects that still need scheduling.
+
+        This accounts for already occupied and locked periods.
+        """
+
+        scheduled_counts = {}
+
+        for periods in self.table.values():
+            for period in periods:
+                if period.id not in (FreePeriod.id, BreakPeriod.id):
+                    scheduled_counts[period.id] = (
+                        scheduled_counts.get(period.id, 0) + 1
+                    )
+
+        remains = []
+
+        for s_id, subject in self.cls.subjects.items():
+            occurrence = self._get_occurrence(s_id)
+
+            if occurrence is None:
+                continue
+
+            if not self._has_teacher(subject):
+                continue
+
+            remaining = max(
+                0,
+                occurrence.week_max - scheduled_counts.get(s_id, 0)
+            )
+
+            remains.extend([subject] * remaining)
+
+        self.table_remains = remains
+
+    def clear(self):
+        """
+        Clears unlocked timetable entries while preserving locked entries.
+        Reconstructs table_remains accurately, including repeated subjects.
+        """
+
+        for day, periods in self.table.items():
+            for i, subject in enumerate(periods):
+                if subject.id in (FreePeriod.id, BreakPeriod.id):
+                    continue
+
+                locked_subject_id = self.cls.locked_subjects.get(
+                    (day, i + 1)
+                )
+
+                if subject.id != locked_subject_id:
+                    periods[i] = FreePeriod()
+
+        self._rebuild_remains()
+        self._log_data.clear()
+
+    # ---------------------------------------------------------
+    # SUBJECT ADJACENCY
+    # ---------------------------------------------------------
+
+    def _has_adjacent_subject(self, periods, s_id, p_index):
+        return (
+            (
+                p_index > 0
+                and periods[p_index - 1].id == s_id
+            )
+            or
+            (
+                p_index < len(periods) - 1
+                and periods[p_index + 1].id == s_id
+            )
+        )
+
+    def _get_consecutive_depth(self, periods, s_id, p_index, direction):
+        """
+        Counts consecutive FREE slots extending from a candidate position.
+
+        direction:
+            -1 = left
+             1 = right
+        """
+
+        depth = 0
+        index = p_index + direction
+
+        while 0 <= index < len(periods):
+            if periods[index].id != FreePeriod.id:
+                break
+
+            depth += 1
+            index += direction
+
+        return depth
+
+    # ---------------------------------------------------------
+    # TEACHER CLASH DETECTION
+    # ---------------------------------------------------------
+
+    def _validate_teacher_alignment(
+        self,
+        s_id,
+        subject,
+        day,
+        p_index
+    ):
+        current_teacher_ids = self._teacher_ids(subject)
+
+        if not current_teacher_ids:
+            self._record_rejection(
+                s_id, day, p_index,
+                "Subject has no assigned teacher"
+            )
+            return False
+
+        for class_level_id, class_level in self.class_levels.items():
+            for other_cls in class_level.classes.values():
+
+                if other_cls.id == self.cls.id:
+                    continue
+
+                other_timetable = getattr(
+                    other_cls,
+                    "timetable",
+                    None
+                )
+
+                if other_timetable is None:
+                    continue
+
+                other_table = other_timetable.table
+
+                if day not in other_table:
+                    continue
+
+                other_periods = other_table[day]
+
+                if p_index >= len(other_periods):
+                    continue
+
+                other_subject = other_periods[p_index]
+
+                if other_subject.id in (
+                    FreePeriod.id,
+                    BreakPeriod.id
+                ):
+                    continue
+
+                other_teacher_ids = self._teacher_ids(other_subject)
+
+                if not other_teacher_ids:
+                    self._record_rejection(
+                        s_id, day, p_index,
+                        (
+                            f"Other class {other_cls.name} has "
+                            f"a subject without an assigned teacher"
+                        )
+                    )
+                    return False
+
+                is_clashing = bool(
+                    current_teacher_ids & other_teacher_ids
+                )
+
+                is_combined = self._is_combined_pair(
+                    s_id,
+                    other_subject.id,
+                    class_level_id,
+                    other_cls.id
+                )
+
+                # A teacher clash is permitted only when the
+                # subjects are explicitly configured as combined.
+                if is_clashing != is_combined:
+
+                    self._record_rejection(
+                        s_id,
+                        day,
+                        p_index,
+                        (
+                            f"Teacher alignment error with "
+                            f"{other_cls.level.name.full()} "
+                            f"{other_cls.name}: "
+                            f"{'combined subjects have no shared teacher' if is_combined else 'teacher is already occupied'}"
+                        )
+                    )
+
+                    return False
+
+        return True
+
+    # ---------------------------------------------------------
+    # PERIOD VALIDATION
+    # ---------------------------------------------------------
+
+    def _validate_period(
+        self,
+        s_id,
+        subject,
+        day,
+        p_index
+    ):
+        if day not in self.table:
+            self._record_rejection(
+                s_id, day, p_index,
+                "Day does not exist in timetable"
+            )
+            return False
+
+        periods = self.table[day]
+
+        if not 0 <= p_index < len(periods):
+            self._record_rejection(
+                s_id, day, p_index,
+                "Period out of table range"
+            )
+            return False
+
+        period = periods[p_index]
+
+        if period.id == BreakPeriod.id:
+            self._record_rejection(
+                s_id, day, p_index,
+                "Break period"
+            )
+            return False
+
+        if period.id != FreePeriod.id:
+            self._record_rejection(
+                s_id, day, p_index,
+                f"Period is occupied by {period.name}"
+            )
+            return False
+
+        occurrence = self._get_occurrence(s_id)
+
+        if occurrence is None:
+            self._record_rejection(
+                s_id, day, p_index,
+                "Subject occurrence settings not found"
+            )
+            return False
+
+        subject_positions = self._get_subject_positions(
+            periods, s_id
+        )
+
+        if len(subject_positions) >= occurrence.day_max:
+            self._record_rejection(
+                s_id, day, p_index,
+                f"Per day maximum reached: {len(subject_positions)}"
+            )
+            return False
+
+        # If the subject already occurs on this day, another
+        # occurrence must be directly adjacent to an existing one.
+        if (
+            subject_positions
+            and not self._has_adjacent_subject(
+                periods, s_id, p_index
+            )
+        ):
+            self._record_rejection(
+                s_id, day, p_index,
+                "Period island"
+            )
+            return False
+
+        return True
+
+    # ---------------------------------------------------------
+    # PERIOD SCORING
+    # ---------------------------------------------------------
+
+    def _period_score(
+        self,
+        s_id: ID,
+        day: str,
+        period: Subject | CombinedSubject | FreePeriod | BreakPeriod,
+        p_index: int,
+        l_operate: int = False,
+        r_operate: int = False,
+        default_score=-50
+    ):
+        """
+        Calculates the suitability of placing a subject in a period.
+
+        Returns:
+            float: Candidate score.
+            -math.inf: Candidate is invalid.
+
+        Higher scores indicate more desirable positions.
+
+        l_operate and r_operate are retained for compatibility
+        with any existing external calls. Recursive scoring has
+        been removed.
+        """
+
+        self._log_data.setdefault(s_id, [])
+
+        subject = self.cls.subjects.get(s_id)
+
+        if subject is None:
+            self._record_rejection(
+                s_id, day, p_index,
+                "Subject does not exist in this class"
+            )
+            return -math.inf
+
+        if not self._validate_period(
+            s_id, subject, day, p_index
+        ):
+            return -math.inf
+
+        periods = self.table[day]
+
+        occurrence = self._get_occurrence(s_id)
+
+        day_max = occurrence.day_max
+
+        subject_positions = self._get_subject_positions(
+            periods, s_id
+        )
+
+        subject_count = len(subject_positions)
+
+        # -----------------------------------------------------
+        # TEACHER AND COMBINED-SUBJECT VALIDATION
+        # -----------------------------------------------------
+
+        if not self._validate_teacher_alignment(
+            s_id,
+            subject,
+            day,
+            p_index
+        ):
+            return -math.inf
+
+        # -----------------------------------------------------
+        # BASE SCORE
+        # -----------------------------------------------------
+
+        score = default_score
+
+        clump_weight = (
+            self.gen_data.subject_clumping_weights
+            .get(self.cls.id, {})
+            .get(s_id, {})
+            .get(day, 1)
+            or 0
+        )
+
+        day_weight, period_proclivity = (
+            self.gen_data.subject_positioning_weights
+            .get(self.cls.id, {})
+            .get(s_id, {})
+            .get(day, (None, None))
+        )
+
+        period_amount = len(periods)
+
+        if period_amount == 0:
+            return -math.inf
+
+        # -----------------------------------------------------
+        # CLUMPING AND ADJACENCY
+        # -----------------------------------------------------
+
+        left_existing = 0
+        right_existing = 0
+
+        i = p_index - 1
+
+        while i >= 0 and periods[i].id == s_id:
+            left_existing += 1
+            i -= 1
+
+        i = p_index + 1
+
+        while i < period_amount and periods[i].id == s_id:
+            right_existing += 1
+            i += 1
+
+        left_depth = self._get_consecutive_depth(
+            periods, s_id, p_index, -1
+        )
+
+        right_depth = self._get_consecutive_depth(
+            periods, s_id, p_index, 1
+        )
+
+        remaining_day_capacity = max(
+            0, day_max - subject_count
+        )
+
+        score += (
+            left_existing * remaining_day_capacity * 20
+        )
+
+        score += (
+            right_existing * remaining_day_capacity * 20
+        )
+
+        score += (
+            (
+                (
+                    (left_depth + right_depth) / day_max
+                ) * 2 - 1
+            )
+            * clump_weight
+            * 15
+        )
+
+        # Preserve the preference against isolated placements.
+        if not left_existing and not right_existing:
+            score -= 20
+
+        # -----------------------------------------------------
+        # POSITIONING WEIGHTS
+        # -----------------------------------------------------
+
+        score += (day_weight or 0) * 10
+
+        if period_proclivity:
+            score += (
+                1
+                - (
+                    abs(
+                        period_proclivity - (p_index + 1)
+                    ) / period_amount
+                )
+            ) * 10
+
+        # Earlier periods receive a slightly higher preference.
+        score += (
+            1 - (p_index / period_amount)
+        ) * 20
+
+        # -----------------------------------------------------
+        # CONSECUTIVE SUBJECT PREFERENCE
+        # -----------------------------------------------------
+
+        if subject_positions:
+
+            nearest_distance = min(
+                abs(p_index - i)
+                for i in subject_positions
+            )
+
+            score += (
+                1 - nearest_distance / period_amount
+            ) * 20
+
+            # Reward placement next to the existing subject block.
+            if left_existing or right_existing:
+                score += 2
+
+        return score
+
+    # ---------------------------------------------------------
+    # ALL PERIOD SCORES
+    # ---------------------------------------------------------
+
+    def _sps(self, s_id: ID):
+        period_scores: dict[
+            str,
+            list[int | float]
+        ] = {
+            day: []
+            for day in self.cls.level.weekdays
+        }
+
+        for day, periods in self.table.items():
+
+            for p_index, period in enumerate(periods):
+
+                if period.id == FreePeriod.id:
+                    score = self._period_score(
+                        s_id,
+                        day,
+                        period,
+                        p_index
+                    )
+                else:
+                    score = -math.inf
+
+                period_scores[day].append(score)
+
+        return period_scores
+
+    # ---------------------------------------------------------
+    # GENERATION
+    # ---------------------------------------------------------
+
+    def _generate_in_place(self, ui_timetable=None):
+        """
+        Internal generation routine.
+
+        This operates on a temporary Timetable instance when
+        called through generate().
+        """
+
+        free_periods = sum(
+            period.id == FreePeriod.id
+            for periods in self.table.values()
+            for period in periods
+        )
+
+        if free_periods < len(self.table_remains):
+            raise TimetableGeneratorError(
+                f"Not enough free periods in "
+                f"{self.cls.level.name.full()} {self.cls.name}.\n\n"
+                f"Free periods: {free_periods}\n"
+                f"Subjects remaining: {len(self.table_remains)}"
+            )
+
+        if self.cls.id not in self.gen_data.randomize:
+            self.gen_data.randomize[self.cls.id] = False
+
+        if self.gen_data.randomize[self.cls.id]:
+
+            random.shuffle(self.table_remains)
+
+        else:
+
+            self.table_remains.sort(
+                key=lambda s: (
+                    self.cls.level.subjects_occurence[s.id].week_max
+                    * self.cls.level.subjects_occurence[s.id].day_max
+                    +
+                    (
+                        self.cls.id
+                        in self.gen_data.subject_positioning_weights
+                        and s.id
+                        in self.gen_data.subject_positioning_weights[
+                            self.cls.id
+                        ]
+                    ) * 3
+                ),
+                reverse=True
+            )
+
+        for subject in self.table_remains.copy():
+
+            scores = self._sps(subject.id)
+
+            selected_period = None
+            max_score = -math.inf
+
+            for day, day_scores in scores.items():
+
+                if not day_scores:
+                    continue
+
+                day_max_score = max(day_scores)
+
+                if day_max_score > max_score:
+                    max_score = day_max_score
+
+                    selected_period = (
+                        day,
+                        day_scores.index(day_max_score)
+                    )
+
+            if selected_period is None or max_score == -math.inf:
+
+                diagnostics = self._log_data.get(
+                    subject.id, []
+                )
+
+                diagnostic_text = "\n".join(
+                    f"  - {day}, Period {period}: {reason}"
+                    for (day, period), reason in diagnostics
+                )
+
+                raise TimetableGeneratorError(
+                    f"Error generating the "
+                    f"{self.cls.level.name.full()} "
+                    f"{self.cls.name} timetable.\n\n"
+                    f"Subject: {subject.name.full()}\n\n"
+                    f"Occurrences remaining: "
+                    f"{self.table_remains.count(subject)}\n\n"
+                    f"Generation diagnostics:\n"
+                    f"{diagnostic_text or 'No valid candidate periods found.'}\n\n"
+                    "Try:\n"
+                    "1. Changing some generation parameters.\n"
+                    "2. Unlocking some subjects in this or other classes.\n"
+                    "3. Generating related classes together.\n"
+                    "4. Removing some existing timetable entries.\n"
+                    "5. Randomizing the generation order.\n"
+                    "6. Performing a 'Generating New' action."
+                )
+
+            day, index = selected_period
+
+            if self.table[day][index].id != FreePeriod.id:
+                raise TimetableGeneratorError(
+                    f"Selected period on {day}, Period {index + 1} "
+                    f"is no longer available."
+                )
+
+            self.table[day][index] = self.cls.subjects[
+                subject.id
+            ]
+
+            self.table_remains.remove(subject)
+
+    def generate(self, ui_timetable=None):
+        """
+        Transactional timetable generation.
+
+        The original timetable is only modified after successful
+        generation. Failed generation leaves the original timetable
+        unchanged.
+        """
+
+        worker = copy.copy(self)
+
+        worker.table = {
+            day: periods.copy()
+            for day, periods in self.table.items()
+        }
+
+        worker.table_remains = self.table_remains.copy()
+        worker._log_data = {}
+
+        try:
+
+            worker._generate_in_place()
+
+        except Exception:
+
+            self._log_data = worker._log_data
+
+            raise
+
+        # Commit only after successful generation.
+        old_table = self.table
+
+        self.table = worker.table
+        self.table_remains = worker.table_remains
+        self._log_data = worker._log_data
+
+        # Update the UI only after the generation succeeds.
+        if ui_timetable is not None:
+
+            for day, periods in self.table.items():
+
+                old_periods = old_table.get(day, [])
+
+                for index, subject in enumerate(periods):
+
+                    if (
+                        subject.id not in (
+                            FreePeriod.id,
+                            BreakPeriod.id
+                        )
+                        and (
+                            index >= len(old_periods)
+                            or old_periods[index].id != subject.id
+                        )
+                    ):
+                        ui_timetable.visual_add_to_timetable_signal.emit(
+                            subject.id,
+                            day,
+                            index + 1
+                        )
+
+    # ---------------------------------------------------------
+    # SCRAMBLE
+    # ---------------------------------------------------------
+
+    def scramble(self, ui_timetable=None):
+
+        timetable_points = []
+
+        for day, periods in self.table.items():
+
+            for i, subject in enumerate(periods):
+
+                if subject.id != FreePeriod.id:
+                    continue
+
+                if self.cls.locked_subjects.get(
+                    (day, i + 1)
+                ) is not None:
+                    continue
+
+                timetable_points.append((day, i))
+
+        random.shuffle(self.table_remains)
+        random.shuffle(timetable_points)
+
+        placed = min(
+            len(self.table_remains),
+            len(timetable_points)
+        )
+
+        for i in range(placed):
+
+            day, period_index = timetable_points[i]
+
+            subject = self.table_remains[i]
+
+            self.table[day][period_index] = (
+                self.cls.subjects[subject.id]
+            )
+
+            if ui_timetable is not None:
+                ui_timetable.visual_add_to_timetable_signal.emit(
+                    subject.id,
+                    day,
+                    period_index + 1
+                )
+
+        self.table_remains = self.table_remains[placed:]
+
+    # ---------------------------------------------------------
+    # TEMPLATE EXPORT
+    # ---------------------------------------------------------
+
+    def template(self):
+        day_sep = " . "
+
+        ttbl_template = day_sep.join([
+            ",".join([
+                (
+                    str(
+                        list(self.cls.subjects).index(
+                            periods[i].id
+                        ) + 1
+                    )
+                    if periods[i].id not in (
+                        BreakPeriod.id,
+                        FreePeriod.id
+                    )
+                    else (
+                        "~"
+                        if periods[i].id == BreakPeriod.id
+                        else ""
+                    )
+                )
+                for i in range(
+                    next(
+                        (
+                            len(periods) - i
+                            for i, s in enumerate(reversed(periods))
+                            if (
+                                s.id != FreePeriod.id
+                                and len(periods) - i
+                                != self.cls.level.break_period
+                            )
+                        ),
+                        0
+                    )
+                )
+            ])
+            if any(
+                s.id not in (
+                    FreePeriod.id,
+                    BreakPeriod.id
+                )
+                for s in periods
+            )
+            else ""
+            for periods in self.table.values()
+            if any(
+                s.id not in (
+                    FreePeriod.id,
+                    BreakPeriod.id
+                )
+                for s in periods
+            )
+        ])
+
+        return (
+            ttbl_template
+            if ttbl_template.replace(day_sep, "").strip()
+            else ""
+        )
+
+    # ---------------------------------------------------------
+    # TEMPLATE IMPORT
+    # ---------------------------------------------------------
+
+    @staticmethod
+    def from_template(
+        template: str,
+        cls: Class,
+        school
+    ):
+
+        timetable = Timetable(
+            cls,
+            school.class_levels,
+            school.gen_data
+        )
+
+        for day_index, day_template in enumerate(
+            template.split(".")
+        ):
+
+            if day_index >= len(timetable.cls.level.weekdays):
+                raise ValueError(
+                    "Template contains more days than the class timetable."
+                )
+
+            day = timetable.cls.level.weekdays[day_index]
+
+            ttbl_content = day_template.strip().split(",")
+
+            if (
+                len(ttbl_content) > timetable.cls.level.break_period
+                or "~" in day_template
+            ):
+                timetable.table[day][
+                    timetable.cls.level.break_period - 1
+                ] = FreePeriod()
+
+            for p_index, s_index in enumerate(ttbl_content):
+
+                if p_index >= len(timetable.table[day]):
+                    raise ValueError(
+                        f"Too many periods in the {day} template."
+                    )
+
+                s_index_text = s_index.strip()
+
+                if not s_index_text:
+                    continue
+
+                if s_index_text == "~":
+
+                    timetable.table[day][p_index] = BreakPeriod()
+
+                else:
+
+                    subject_index = int(s_index_text) - 1
+
+                    subjects = list(cls.subjects.values())
+
+                    if not 0 <= subject_index < len(subjects):
+                        raise ValueError(
+                            f"Invalid subject index {s_index_text} "
+                            f"in the {day} template."
+                        )
+
+                    subject = subjects[subject_index]
+
+                    if subject not in timetable.table_remains:
+                        raise ValueError(
+                            f"Subject {subject.name.full()} "
+                            f"occurs more times than permitted."
+                        )
+
+                    timetable.table[day][p_index] = subject
+
+                    timetable.table_remains.remove(subject)
+
+            if sum(
+                s.id == BreakPeriod.id
+                for s in timetable.table[day]
+            ) > 1:
+                raise ValueError(
+                    f"Multiple break periods on {day} in "
+                    f"{cls.level.name.full()} {cls.name}."
+                )
+
+        return timetable

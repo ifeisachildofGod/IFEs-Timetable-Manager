@@ -9,9 +9,6 @@ from .theme import AttendanceThemeManager
 
 
 class AttendanceManager(TabViewWidget):
-    comm_signal = pySignal(dict)
-    connection_changed = pySignal(bool)
-    saved_state_changed = pySignal(bool)
     search_state_changed = pySignal(str)
     
     def __init__(self, parent: QMainWindow, option_button: QPushButton, sync: SyncManager) -> None:
@@ -368,7 +365,7 @@ class AttendanceWidget(BaseScrollListWidget):
                                 ] + (
                                     (list(set(flatten(sw_list[-1].staff.duties.values()))) + list(sw_list[-1].staff.duties))
                                     if isinstance(sw_list[-1].staff, Prefect) else
-                                    ([s.name.full() for s in sw_list[-1].staff.subjects.values()] + [" ".join([f"{c.level.name.full()} {c.name}" for c in s.classes.values()]) for s in sw_list[-1].staff.subjects.values()] + list(flatten([[d for t, d, _ in s.get_periods() if t.id == sw_list[-1].staff.id] for s in sw_list[-1].staff.subjects.values()])))
+                                    ([s.name.full() for s in sw_list[-1].staff.subjects.values()] + [" ".join([f"{c.level.name.full()} {c.name}" for c in s.classes.values()]) for s in sw_list[-1].staff.subjects.values()] + list(flatten([[d for t, d, _ in s.get_periods(sw_list[-1].staff) if t and t.id == sw_list[-1].staff.id] for s in sw_list[-1].staff.subjects.values()])))
                                     )
                         )
                         for sw_list in
@@ -399,7 +396,7 @@ class AttendanceWidget(BaseScrollListWidget):
                                 ] + (
                                     (list(set(flatten(sw.staff.duties.values()))) + list(sw.staff.duties))
                                     if isinstance(sw.staff, Prefect) else
-                                    ([s.name.full() for s in sw.staff.subjects.values()] + [" ".join([f"{c.level.name.full()} {c.name}" for c in s.classes.values()]) for s in sw.staff.subjects.values()] + list(flatten([[d for t, d, _ in s.get_periods() if t.id == sw.staff.id] for s in sw.staff.subjects.values()])))
+                                    ([s.name.full() for s in sw.staff.subjects.values()] + [" ".join([f"{c.level.name.full()} {c.name}" for c in s.classes.values()]) for s in sw.staff.subjects.values()] + list(flatten([[d for t, d, _ in s.get_periods(sw.staff) if t and t.id == sw.staff.id] for s in sw.staff.subjects.values()])))
                                     )
                         )
                         for sw in
@@ -566,7 +563,7 @@ class AttendanceWidget(BaseScrollListWidget):
         return False, None
     
     def add_new_attendance_log(self, IUD: str, period: Optional[Period] = None, is_check_in=None, force=False):
-        if not GLOBAL_VARS.STAFF_IUD_REGISTRATION_ACTIVE or force:
+        if force or not GLOBAL_VARS.STAFF_IUD_REGISTRATION_ACTIVE:
             staff = next((staff for staff in list(SCHOOL.prefects.values()) + list(SCHOOL.teachers.values()) if staff.IUD == ID(IUD)), None)
             
             if staff is None:
@@ -805,7 +802,7 @@ class PunctualityGraphWidget(BaseDataDisplayWidget):
     def get_punctuality_data(self, staff: Staff):
         if isinstance(staff, Teacher):
             attendance_time_settings = SCHOOL.attendance.teacher_attendance_time_settings
-            working_days = list(set(flatten([[d for t, d, _ in s.get_periods() if t.id == staff.id] for s in staff.subjects.values()])))
+            working_days = list(set(flatten([[d for t, d, _ in s.get_periods(staff) if t and t.id == staff.id] for s in staff.subjects.values()])))
         elif isinstance(staff, Prefect):
             attendance_time_settings = SCHOOL.attendance.prefect_attendance_time_settings
             working_days = list(staff.duties)

@@ -186,9 +186,11 @@ cython_debug/
 # Others
 temp_core.py
 test.export/
-test.save/*.ttbl
+test.save/
 *.css
 bundle.py
 *.zip
 
 *test.py
+
+src/images/profile/

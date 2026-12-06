@@ -7,7 +7,6 @@ from .user_interface import *
 
 from AttendanceApp import AttendanceManager
 
-# dialog_widget_funcs no longer exists, remove all references to it
 
 class _Widget_DP_Option(BaseWidget):
     def __init__(self, cls: Class, action: Callable):
@@ -83,7 +82,7 @@ class Subject_SelectionList(BaseSelectionList[Teacher]):
     def item_selected(self, id: ID, _):
         teacher = SCHOOL.teachers[id]
         
-        assign_teacher(teacher, self.id)
+        assign_teacher(teacher, self.id, entry=self._parent)
         
         self._parent.add_teacher_info(teacher)
         
@@ -99,7 +98,7 @@ class Subject_SelectionList(BaseSelectionList[Teacher]):
     def item_removed(self, id: ID, _):
         c_subjects = [s for s in SCHOOL.subjects.values() if isinstance(s, CombinedSubject) and self.id in s.classes]
         
-        deassign_teacher(SCHOOL.teachers[id], self.id, self.timetable_editor, c_subjects)
+        deassign_teacher(SCHOOL.teachers[id], self.id, self.timetable_editor, c_subjects, entry=self._parent)
         
         _, scope = self._get_list_data(self.id)
         selected_ids = [item_id for item_id, item_widget in self.widgets.items() if isinstance(item_widget, SL_SelectedWidget)]
@@ -247,14 +246,12 @@ class Subject_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedL
         cls = lvl.classes[cls_id]
         
         if on:
-            assign_subject_class(self.entry, cls, self.timetable_editor)
+            assign_subject_class(self.entry, cls, self.timetable_editor, self._parent)
             
-            self._parent.add_class_info(cls)
             name = self.sync.generate_action_name(self._parent.i_parent.name, "entry", "subject", "class", "select")
         else:
-            deassign_subject_class(self.id, cls, self.timetable_editor, self.c_subjects)
+            deassign_subject_class(self.id, cls, self.timetable_editor, self.c_subjects, self._parent)
             
-            self.class_info_list.popWidget(cls_id)
             name = self.sync.generate_action_name(self._parent.i_parent.name, "entry", "subject", "class", "deselect")
         
         if not self.__init:
@@ -296,9 +293,7 @@ class CombinedSubject_SelectionList(BaseSelectionList[Subject]):
 
     def item_selected(self, id, _):
         subject = SCHOOL.subjects[id]
-        assign_combined_subject_sub_subject(self.entry, subject, self._parent, self._parent.settings_screen.get_setting_widget(CombinedSubject_DropdownCheckBoxes))
-        
-        self._parent.add_child_subject_info(subject)
+        assign_combined_subject_sub_subject(self.entry, subject, self._parent.settings_screen.get_setting_widget(CombinedSubject_DropdownCheckBoxes), self._parent)
         
         for s_id, s in SCHOOL.subjects.items():
             if not self._scope_check(s) and s_id in self.full_scope:
@@ -315,9 +310,7 @@ class CombinedSubject_SelectionList(BaseSelectionList[Subject]):
             )
         
     def item_removed(self, id, _):
-        deassign_combined_subject_sub_subject(self.entry, id, self.timetable_editor, self._parent, self._parent.settings_screen.get_setting_widget(CombinedSubject_DropdownCheckBoxes))
-        
-        self.child_subjects_info_list.popWidget(id)
+        deassign_combined_subject_sub_subject(self.entry, id, self.timetable_editor, self._parent.settings_screen.get_setting_widget(CombinedSubject_DropdownCheckBoxes), self._parent)
         
         for s_id, s in SCHOOL.subjects.items():
             if self._scope_check(s) and s_id not in self.full_scope and s_id not in self.selected_items:
@@ -511,14 +504,12 @@ class CombinedSubject_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdow
         cls = SCHOOL.class_levels[lvl_id].classes[cls_id]
         
         if on:
-            assign_combined_subject_sub_subject_class(self.entry, subject.id, cls, self.timetable_editor)
+            assign_combined_subject_sub_subject_class(self.entry, subject.id, cls, self.timetable_editor, self._parent)
             
-            self._parent.add_subject_offering_class_info(subject, cls)
             name = self.sync.generate_action_name(self._parent.i_parent.name, "entry", "combinedSubject", "class", "select")
         else:
-            deassign_combined_subject_sub_subject_class(self.entry, subject.id, cls, self.timetable_editor)
+            deassign_combined_subject_sub_subject_class(self.entry, subject.id, cls, self.timetable_editor, self._parent)
             
-            self.offering_classes_info_list.get(subject.id).inner_widget.removeWidget(cls_id)
             name = self.sync.generate_action_name(self._parent.i_parent.name, "entry", "combinedSubject", "class", "deselect")
 
         if not self.__init:
@@ -582,9 +573,7 @@ class Teacher_SelectionList(BaseSelectionList[Subject]):
         return link
     
     def item_selected(self, id, _):
-        assign_teacher(self.entry, id, self._parent.settings_screen.get_setting_widget(Teacher_DropdownCheckBoxes))
-        
-        self._parent.add_subject_info(SCHOOL.subjects[id])
+        assign_teacher(self.entry, id, self._parent.settings_screen.get_setting_widget(Teacher_DropdownCheckBoxes), self._parent)
         
         if not self.__init:
             self.sync.queue_operation(
@@ -598,9 +587,7 @@ class Teacher_SelectionList(BaseSelectionList[Subject]):
     def item_removed(self, id, _):
         c_subjects = [s for s in SCHOOL.subjects.values() if isinstance(s, CombinedSubject) and id in s.classes]
         
-        deassign_teacher(self.entry, id, self.timetable_editor, c_subjects, self._parent.settings_screen.get_setting_widget(Teacher_DropdownCheckBoxes))
-        
-        self.subjects_info_list.popWidget(id)
+        deassign_teacher(self.entry, id, self.timetable_editor, c_subjects, self._parent.settings_screen.get_setting_widget(Teacher_DropdownCheckBoxes), self._parent)
         
         if not self.__init:
             self.sync.queue_operation(
@@ -830,14 +817,12 @@ class Teacher_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedL
         cls = cls_level.classes[cls_id]
         
         if on:
-            assign_subject_class_teacher(self.entry, subject.id, cls, self.timetable_editor)
+            assign_subject_class_teacher(self.entry, subject.id, cls, self.timetable_editor, self._parent)
             
-            self.add_class_subject_info(subject, cls)
             name = self.sync.generate_action_name(self._parent.i_parent.name, "entry", "teacher", "subjectClass", "select")
         else:
-            deassign_subject_class_teacher(subject.id, cls, self.timetable_editor)
+            deassign_subject_class_teacher(subject.id, cls, self.timetable_editor, self._parent)
             
-            self.final_subject_class_selection_info_list.get(subject.id).inner_widget.popWidget(cls_id)
             name = self.sync.generate_action_name(self._parent.i_parent.name, "entry", "teacher", "subjectClass", "deselect")
         
         if not self.__init:
@@ -1001,12 +986,10 @@ class Teacher_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedL
         if on:
             assign_combined_subject_class_teacher(c_subject.id, u_subject.id, self.entry, cls, self.timetable_editor)
             
-            self.final_subject_class_selection_info_list.get(subject.id).inner_widget.addWidget(cls_id, self._parent.get_link(f"{cls_level.name.full()} {cls.name}"))
             name = self.sync.generate_action_name(self._parent.i_parent.name, "entry", "teacher", "combinedSubjectClass", "select")
         else:
-            deassign_combined_subject_class_teacher(c_subject.id, u_subject.id, cls, self.timetable_editor)
+            deassign_combined_subject_class_teacher(c_subject.id, u_subject.id, cls, self.timetable_editor, self._parent)
             
-            self.final_subject_class_selection_info_list.get(subject.id).inner_widget.popWidget(cls_id)
             name = self.sync.generate_action_name(self._parent.i_parent.name, "entry", "teacher", "combinedSubjectClass", "deselect")
         
         if not self.__init:
@@ -1138,7 +1121,7 @@ class Prefect_DutyAssigner(KeyedListScrollWidget[str, LabeledField[KeyedListFlow
             if not self.__init:
                 self._parent.window().saved_state_changed.emit(True)
                 
-                self.sync.queue_operation(
+                self.sync.update_operation(
                     self.sync.generate_action_name(self._parent.i_parent.name, "entry", "prefect", "duty", "update"),
                     self.entry.id,
                     {
@@ -1222,154 +1205,632 @@ class Prefect_DutyAssigner(KeyedListScrollWidget[str, LabeledField[KeyedListFlow
         
         return func
 
-class ClassLevel_OccuranceEditor(BaseWidget):
-    def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
-        super().__init__()
-        
-        self.__init = True
-        
-        self.setFixedSize(600, 400)
 
+class ClassLevel_OccuranceEditor(BaseWidget):
+    """
+    Editor for subject occurrence limits within a class level.
+
+    Handles:
+        - Daily occurrence limits.
+        - Weekly occurrence limits.
+        - Available timetable slots.
+        - Subject information updates.
+        - Timetable widget updates.
+        - Synchronization operations.
+    """
+
+    def __init__(
+        self,
+        parent: BaseSettingEntry,
+        id: ID,
+        sync: SyncManager,
+        timetable_editor: SchoolTimetableEditor
+    ):
+        super().__init__()
+
+        self.__init = True
         self._parent = parent
         self.sync = sync
-        
         self.timetable_editor = timetable_editor
-        
-        self.central_widget: KeyedListScrollWidget[ID, _SubjectOccuranceEdit] = KeyedListScrollWidget()
-        self.remainder_slots_label = QLabel()
-        
-        self.setSpacing(5)
-        self.setContentsMargins(10, 10, 10, 10)
-        
-        self.central_widget.setSpacing(20)
-        self.central_widget.setContentsMargins(20, 20, 20, 20)
-        
+
         self.id = id
         self.entry = SCHOOL.class_levels[self.id]
-        
-        self.focuses_ids = {}
-        self.week_total = (self.entry.period_amount - 1) * len(self.entry.weekdays)
-        
-        self.subject_widgets: dict[str, QWidget] = {}
-        self.number_edits: dict[str, tuple[NumberLineEdit, NumberLineEdit]] = {}
-        
-        self.subjects_info_list: KeyedListWidget[ID, QLabel] = self._parent.subjects_info_list
-        
-        for subject_id in self.entry.subjects_occurence:
-            self.add_subject(SCHOOL.subjects[subject_id])
-        
-        for subject_id, (per_day_edit, per_week_edit) in self.number_edits.items():
-            per_day_edit.textChanged.emit(self.entry.subjects_occurence[subject_id].day_max)
-            per_week_edit.textChanged.emit(self.entry.subjects_occurence[subject_id].week_max)
-        
+
+        self.setFixedSize(600, 400)
+        self.setSpacing(5)
+        self.setContentsMargins(10, 10, 10, 10)
+
+        self.central_widget: KeyedListScrollWidget[
+            ID, _SubjectOccuranceEdit
+        ] = KeyedListScrollWidget()
+
+        self.remainder_slots_label = QLabel()
+
+        self.central_widget.setSpacing(20)
+        self.central_widget.setContentsMargins(20, 20, 20, 20)
+
+        self.focuses_ids: dict[ID, set[ID]] = {}
+
+        self.subject_widgets: dict[ID, _SubjectOccuranceEdit] = {}
+
+        self.number_edits: dict[
+            ID, tuple[NumberLineEdit, NumberLineEdit]
+        ] = {}
+
+        self.subjects_info_list: KeyedListWidget[
+            ID, QLabel
+        ] = self._parent.subjects_info_list
+
+        self.weekday_count = len(self.entry.weekdays)
+
+        # Number of usable periods in the entire week.
+        self.slots_per_day = max(0, self.entry.period_amount - 1)
+
+        self.week_total = self.slots_per_day * self.weekday_count
+
+        # Create all subject editors.
+        for subject_id in list(self.entry.subjects_occurence):
+
+            subject = SCHOOL.subjects.get(subject_id)
+
+            if subject is None:
+                continue
+
+            self.add_subject(subject)
+
+        # Remove obsolete subject information entries.
+        for subject_id in list(self.subjects_info_list._widgets):
+
+            if subject_id not in self.entry.subjects_occurence:
+                self.subjects_info_list.popWidget(subject_id)
+
         self.central_widget.addStretch()
-        
+
         self.addWidget(self.central_widget)
-        self.addWidget(self.remainder_slots_label, alignment=Qt.AlignmentFlag.AlignRight)
-        
-        for s_id in self.subjects_info_list._widgets.copy():
-            if s_id not in self.entry.subjects_occurence:
-                self.subjects_info_list.popWidget(s_id)
-        
+        self.addWidget(
+            self.remainder_slots_label,
+            alignment=Qt.AlignmentFlag.AlignRight
+        )
+
+        # Initialize constraints without emitting textChanged signals.
+        self._refresh_all_constraints()
+
         self.__init = False
-    
-    def add_subject(self, subject: Subject):
-        selection_widget = _SubjectOccuranceEdit(self.entry, subject)
-        
-        selection_widget.per_day_edit.textChanged.connect(self.make_per_day_text_changed_func(subject.id))
-        
-        subjects = set([])
+
+    # ---------------------------------------------------------
+    # General helpers
+    # ---------------------------------------------------------
+
+    @staticmethod
+    def _to_int(value, default=0):
+        """Safely convert a value to an integer."""
+
+        try:
+            return int(value)
+        except (TypeError, ValueError, OverflowError):
+            return default
+
+    def _get_occurrence(self, subject_id):
+        """Get the occurrence object for a subject."""
+
+        return self.entry.subjects_occurence.get(subject_id)
+
+    def _get_number(self, edit, fallback=0):
+        """Safely retrieve a NumberLineEdit value."""
+
+        try:
+            return max(0, self._to_int(edit.number(), fallback))
+        except (AttributeError, TypeError, ValueError):
+            return max(0, fallback)
+
+    @staticmethod
+    def _set_number(edit, value):
+        """
+        Set an edit's value without triggering its connected callbacks.
+        """
+
+        value = max(0, int(value))
+
+        if edit.number() == value:
+            return
+
+        previous_state = edit.blockSignals(True)
+
+        try:
+            edit.setNumber(value)
+        finally:
+            edit.blockSignals(previous_state)
+
+    def _set_maximum(self, edit, maximum):
+        """Update an edit's maximum allowed value."""
+
+        maximum = max(0, int(maximum))
+        edit.max_num = maximum
+
+        # Keep the current value within the new maximum.
+        current = self._get_number(edit)
+
+        if current > maximum:
+            self._set_number(edit, maximum)
+
+    def _mark_changed(self):
+        """Notify the parent window that the data has changed."""
+
+        if self.__init:
+            return
+
+        window = self._parent.window()
+
+        if window is not None:
+            window.saved_state_changed.emit(True)
+
+    def _queue_sync(self, subject_id, occurrence_type, value):
+        """Queue a synchronization operation."""
+
+        if self.__init:
+            return
+
+        action = self.sync.generate_action_name(
+            self._parent.i_parent.name,
+            "entry",
+            "subject",
+            occurrence_type,
+            "edited"
+        )
+
+        self.sync.queue_operation(
+            action,
+            self.entry.id,
+            {
+                "subject-id": subject_id,
+                "value": value
+            }
+        )
+
+    def _update_subject_info(self, subject_id):
+        """Refresh the subject information displayed by the parent."""
+
+        subject = SCHOOL.subjects.get(subject_id)
+
+        if subject is not None:
+            self._parent.update_subject_info(subject)
+
+    # ---------------------------------------------------------
+    # Subject and class helpers
+    # ---------------------------------------------------------
+
+    def _get_class_subject_ids(self, cls):
+        """Return the subject IDs belonging to a class."""
+
+        try:
+            return set(cls.subjects.keys())
+        except AttributeError:
+            return set()
+
+    def _get_focus_subjects(self, subject_id):
+        """
+        Find subjects that share classes with the specified subject.
+        """
+
+        result = set()
+
         for cls in self.entry.classes.values():
-            if subject.id in cls.subjects:
-                subjects = subjects.union(set(cls.subjects))
-        
-        self.focuses_ids[subject.id] = subjects
-        
-        selection_widget.per_week_edit.textChanged.connect(self.make_per_week_text_changed_func(subject.id))
-        
-        self.central_widget.addWidget(subject.id, selection_widget, alignment=Qt.AlignmentFlag.AlignTop)
-        
-        self.number_edits[subject.id] = selection_widget.per_day_edit, selection_widget.per_week_edit
-        self.subject_widgets[subject.id] = selection_widget
-        
-        if self.subjects_info_list.get(subject.id) is None:
+
+            class_subject_ids = self._get_class_subject_ids(cls)
+
+            if subject_id in class_subject_ids:
+                result.update(class_subject_ids)
+
+        return result
+
+    @staticmethod
+    def _has_assigned_teacher(class_subject):
+        """Determine whether a class subject has an assigned teacher."""
+
+        if class_subject is None:
+            return False
+
+        # Ordinary subject.
+        if hasattr(class_subject, "teacher"):
+            return class_subject.teacher is not None
+
+        # Composite subject.
+        sub_subjects = getattr(class_subject, "subjects", None)
+
+        if sub_subjects is not None:
+
+            return any(
+                getattr(subject, "teacher", None) is not None
+                for subject in sub_subjects
+            )
+
+        return False
+
+    def _get_weekly_capacity(self, subject_id):
+        """
+        Calculate the maximum additional weekly occurrences allowed
+        for a subject across all classes in this level.
+
+        The current subject's existing occurrences are excluded.
+        """
+
+        remaining_slots = self.week_total
+
+        found_class = False
+
+        for cls in self.entry.classes.values():
+
+            class_subject_ids = self._get_class_subject_ids(cls)
+
+            if subject_id not in class_subject_ids:
+                continue
+
+            found_class = True
+
+            used_slots = 0
+
+            for other_id in class_subject_ids:
+
+                if other_id == subject_id:
+                    continue
+
+                occurrence = self._get_occurrence(other_id)
+
+                if occurrence is not None:
+                    used_slots += max(
+                        0,
+                        self._to_int(occurrence.week_max)
+                    )
+
+            remaining_slots = min(
+                remaining_slots,
+                self.week_total - used_slots
+            )
+
+        if not found_class:
+            return self.week_total
+
+        return max(0, remaining_slots)
+
+    # ---------------------------------------------------------
+    # Subject creation
+    # ---------------------------------------------------------
+
+    def add_subject(self, subject: Subject):
+
+        subject_id = subject.id
+
+        occurrence = self._get_occurrence(subject_id)
+
+        if occurrence is None:
+            return
+
+        # Avoid creating duplicate editors.
+        if subject_id in self.subject_widgets:
+            return
+
+        selection_widget = _SubjectOccuranceEdit(
+            self.entry,
+            subject
+        )
+
+        self.focuses_ids[subject_id] = self._get_focus_subjects(
+            subject_id
+        )
+
+        per_day_edit = selection_widget.per_day_edit
+        per_week_edit = selection_widget.per_week_edit
+
+        self.number_edits[subject_id] = (
+            per_day_edit,
+            per_week_edit
+        )
+
+        self.subject_widgets[subject_id] = selection_widget
+
+        self.central_widget.addWidget(
+            subject_id,
+            selection_widget,
+            alignment=Qt.AlignmentFlag.AlignTop
+        )
+
+        # Connect signals after the widget has been registered.
+        per_day_edit.textChanged.connect(
+            self.make_per_day_text_changed_func(subject_id)
+        )
+
+        per_week_edit.textChanged.connect(
+            self.make_per_week_text_changed_func(subject_id)
+        )
+
+        # Initialize the values without invoking callbacks.
+        self._set_number(
+            per_day_edit,
+            occurrence.day_max
+        )
+
+        self._set_number(
+            per_week_edit,
+            occurrence.week_max
+        )
+
+        # Add subject information if it does not already exist.
+        if self.subjects_info_list.get(subject_id) is None:
             self._parent.add_subject_info(subject)
 
+    # ---------------------------------------------------------
+    # Constraint management
+    # ---------------------------------------------------------
+
+    def _refresh_subject_constraints(self, subject_id):
+        """Recalculate the constraints for one subject."""
+
+        occurrence = self._get_occurrence(subject_id)
+
+        edits = self.number_edits.get(subject_id)
+
+        if occurrence is None or edits is None:
+            return
+
+        per_day_edit, per_week_edit = edits
+
+        day_max = max(
+            0,
+            self._to_int(occurrence.day_max)
+        )
+
+        week_max = max(
+            0,
+            self._to_int(occurrence.week_max)
+        )
+
+        # A subject cannot occur more times per day than:
+        # 1. The available daily periods.
+        # 2. Its total weekly occurrence limit.
+        daily_limit = min(
+            self.slots_per_day,
+            week_max
+        )
+
+        self._set_maximum(
+            per_day_edit,
+            daily_limit
+        )
+
+        # Weekly occurrences cannot exceed:
+        # 1. Daily maximum multiplied by the number of weekdays.
+        # 2. Available slots in the classes containing the subject.
+        # 3. The existing value plus remaining available capacity.
+        weekly_capacity = self._get_weekly_capacity(subject_id)
+
+        weekly_limit = min(
+            day_max * self.weekday_count,
+            weekly_capacity + week_max
+        )
+
+        self._set_maximum(
+            per_week_edit,
+            weekly_limit
+        )
+
+    def _refresh_all_constraints(self):
+        """Recalculate all subject constraints."""
+
+        for subject_id in self.number_edits:
+            self._refresh_subject_constraints(subject_id)
+
+        self._update_remainder_label()
+
+    def _calculate_remainder(self):
+        """Calculate the minimum remaining slots across all classes."""
+
+        if not self.entry.classes:
+            return self.week_total
+
+        remaining_slots = self.week_total
+
+        for cls in self.entry.classes.values():
+
+            used_slots = 0
+
+            for subject_id in self._get_class_subject_ids(cls):
+
+                occurrence = self._get_occurrence(subject_id)
+
+                if occurrence is None:
+                    continue
+
+                used_slots += max(
+                    0,
+                    self._to_int(occurrence.week_max)
+                )
+
+            remaining_slots = min(
+                remaining_slots,
+                self.week_total - used_slots
+            )
+
+        return remaining_slots
+
+    def _update_remainder_label(self):
+
+        remainder = self._calculate_remainder()
+
+        foreground = THEME_MANAGER.process_stylesheet("{fg1}")
+
+        self.remainder_slots_label.setText(
+            f"""
+            <b style="color: {foreground}; font-size: 15px;">
+                Slots:
+            </b>
+            <b style="font-size: 15px;">
+                {remainder}
+            </b>
+            """
+        )
+
+    # ---------------------------------------------------------
+    # Timetable updates
+    # ---------------------------------------------------------
+
+    def _update_timetable_subject(self, subject_id, amount):
+        """Update the occurrence amount in affected timetable widgets."""
+
+        for cls_id, cls in self.entry.classes.items():
+
+            class_subject = cls.subjects.get(subject_id)
+
+            if not self._has_assigned_teacher(class_subject):
+                continue
+
+            level_id = getattr(cls.level, "id", None)
+
+            if level_id is None:
+                continue
+
+            level_widgets = self.timetable_editor.timetable_widgets.get(
+                level_id
+            )
+
+            if level_widgets is None:
+                continue
+
+            timetable_widget = level_widgets.get(cls_id)
+
+            if timetable_widget is None:
+                continue
+
+            timetable_widget.change_subject_amount(
+                subject_id,
+                amount
+            )
+
+    # ---------------------------------------------------------
+    # Daily occurrence callback
+    # ---------------------------------------------------------
+
     def make_per_day_text_changed_func(self, subject_id: ID):
+
         def text_changed_func(number):
-            subject = SCHOOL.subjects[subject_id]
-            
-            prev_number = self.entry.subjects_occurence[subject_id].day_max
-            
-            self.entry.subjects_occurence[subject_id].day_max = number
-            self.number_edits[subject_id][0].setNumber(self.number_edits[subject_id][0].number())
-            
-            if number != prev_number:
-                self._parent.update_subject_info_text(subject)
-            
+
+            occurrence = self._get_occurrence(subject_id)
+
+            if occurrence is None:
+                return
+
+            number = max(0, self._to_int(number))
+
+            old_number = self._to_int(occurrence.day_max)
+
+            # Clamp against the available daily periods and weekly limit.
+            maximum = min(
+                self.slots_per_day,
+                self._to_int(occurrence.week_max)
+            )
+
+            number = min(number, maximum)
+
+            if number == old_number:
+                return
+
+            # Update the model.
+            occurrence.day_max = number
+
+            # Keep the editor synchronized with the actual value.
+            edit = self.number_edits[subject_id][0]
+
+            self._set_number(edit, number)
+
+            # Recalculate the weekly maximum.
+            self._refresh_subject_constraints(subject_id)
+
+            self._update_subject_info(subject_id)
+
             if not self.__init:
-                self._parent.window().saved_state_changed.emit(True)
-                
-                self.sync.queue_operation(
-                    self.sync.generate_action_name(self._parent.i_parent.name, "entry", "subject", "perDay", "edited"),
-                    self.entry.id,
-                    {
-                        "subject-id": subject_id,
-                        "value": number
-                    }
+
+                self._mark_changed()
+
+                self._queue_sync(
+                    subject_id,
+                    "perDay",
+                    number
                 )
-        
+
         return text_changed_func
-    
+
+    # ---------------------------------------------------------
+    # Weekly occurrence callback
+    # ---------------------------------------------------------
+
     def make_per_week_text_changed_func(self, subject_id: ID):
+
         def text_changed_func(number):
-            subject = SCHOOL.subjects[subject_id]
-            
-            wds = self.entry.weekdays
-            diff = number - self.entry.subjects_occurence[subject_id].week_max
-            
-            min_rem = min(self.week_total - (sum(self.entry.subjects_occurence[s.id].week_max for s in cls.subjects.values() if s.id in self.entry.subjects_occurence) + diff) for cls in self.entry.classes.values())
-            
-            for per_day_edit, per_week_edit in self.number_edits.values():
-                d_amt = per_day_edit.number()
-                a_max_pw = len(wds) * d_amt
-                
-                self.entry.subjects_occurence[subject_id].week_max = per_week_edit.number()
-                per_week_edit.max_num = min(a_max_pw, self.entry.subjects_occurence[subject_id].week_max + min_rem)
-            
-            self.remainder_slots_label.setText(f"<b style='color: {THEME_MANAGER.process_stylesheet("{fg1}")}; font-size: 15px;'>Slots:</b> <b style='font-size: 15px'>{min_rem}</b>")
-            
-            prev_number = self.entry.subjects_occurence[subject_id].week_max
-            
-            self.number_edits[subject_id][0].max_num = min(number, self.entry.period_amount)
-            self.entry.subjects_occurence[subject_id].week_max = number
-            
-            for cls_id, cls in self.entry.classes.items():
-                if (
-                        subject_id in cls.subjects and
-                        (
-                            cls.subjects[subject_id].teacher is not None
-                            if isinstance(cls.subjects[subject_id], Subject) else
-                            next((True for s in cls.subjects[subject_id].subjects if s.teacher is not None), False)
-                        )
-                    ):
-                    self.timetable_editor.timetable_widgets[cls.level.id][cls_id].change_subject_amount(subject_id, number)
-            
-            if number != prev_number:
-                self._parent.update_subject_info_text(subject)
-            
+
+            occurrence = self._get_occurrence(subject_id)
+
+            if occurrence is None:
+                return
+
+            old_number = max(
+                0,
+                self._to_int(occurrence.week_max)
+            )
+
+            number = max(0, self._to_int(number))
+
+            per_day_edit, per_week_edit = self.number_edits[
+                subject_id
+            ]
+
+            day_max = self._get_number(
+                per_day_edit,
+                occurrence.day_max
+            )
+
+            # Calculate the maximum available weekly occurrences.
+            capacity = self._get_weekly_capacity(subject_id)
+
+            maximum = min(
+                day_max * self.weekday_count,
+                capacity + old_number
+            )
+
+            number = min(number, maximum)
+
+            if number == old_number:
+                self._refresh_all_constraints()
+                return
+
+            # Update the model before recalculating constraints.
+            occurrence.week_max = number
+
+            self._set_number(
+                per_week_edit,
+                number
+            )
+
+            # Update the timetable widgets.
+            self._update_timetable_subject(
+                subject_id,
+                number
+            )
+
+            # Refresh all constraints because changing one subject
+            # affects the available capacity of other subjects.
+            self._refresh_all_constraints()
+
+            self._update_subject_info(subject_id)
+
             if not self.__init:
-                self._parent.window().saved_state_changed.emit(True)
-                
-                self.sync.queue_operation(
-                    self.sync.generate_action_name(self._parent.i_parent.name, "entry", "subject", "perWeek", "edited"),
-                    self.entry.id,
-                    {
-                        "subject-id": subject_id,
-                        "value": number
-                    }
+
+                self._mark_changed()
+
+                self._queue_sync(
+                    subject_id,
+                    "perWeek",
+                    number
                 )
-        
+
         return text_changed_func
 
 class ClassLevel_ClassMaker(BaseScrollWidget):
@@ -1432,9 +1893,7 @@ class ClassLevel_ClassMaker(BaseScrollWidget):
         
         def update_option():
             cls.name = option.get_text()
-            class_name_update(cls.id, self.timetable_editor)
-            
-            self.sub_class_list.get(cls.id).setText(cls.name)
+            class_name_update(cls.id, self.timetable_editor, self._parent)
             
             if not self.__init:
                 self._parent.window().saved_state_changed.emit(True)
@@ -1542,7 +2001,10 @@ class _SubjectOccuranceEdit(BaseWidget):
 
 
 # Assignments
-def deassign_subject_class_teacher(subjectID: ID, cls: Class, timetable_editor: SchoolTimetableEditor):
+def deassign_subject_class_teacher(subjectID: ID, cls: Class, timetable_editor: SchoolTimetableEditor, entry: Optional[BaseSettingEntry[Teacher]] = None):
+    if entry:
+        entry.final_subject_class_selection_info_list.get(subjectID).inner_widget.popWidget(cls.id)
+    
     if subjectID not in cls.subjects:
         return
     
@@ -1553,14 +2015,27 @@ def deassign_subject_class_teacher(subjectID: ID, cls: Class, timetable_editor: 
     if cls_subject.teacher is not None:
         cls_subject.teacher = None
 
-def deassign_subject_class(subjectID: ID, cls: Class, timetable_editor: SchoolTimetableEditor, c_subjects: Optional[list[CombinedSubject]] = None):
+def deassign_subject_class(subjectID: ID, cls: Class, timetable_editor: SchoolTimetableEditor, c_subjects: Optional[list[CombinedSubject]] = None, entry: Optional[BaseSettingEntry[Subject]] = None):
+    t_entry = None
+    
+    if entry:
+        if cls.subjects[subjectID].teacher is not None:
+            t_entry = entry.i_parent._window.staff_widget.widgets[cls.subjects[subjectID].teacher.id]
+        
+        entry.class_info_list.popWidget(cls.id)
+    
     subject = SCHOOL.subjects[subjectID]
     
-    deassign_subject_class_teacher(subjectID, cls, timetable_editor)
+    deassign_subject_class_teacher(subjectID, cls, timetable_editor, t_entry)
     
     if c_subjects:
         for c_subject in c_subjects:
-            deassign_combined_subject_sub_subject_class(c_subject, subjectID, cls, timetable_editor)
+            c_s_entry = None
+            
+            if entry:
+                c_s_entry = entry.i_parent.widgets[c_subject.id]
+            
+            deassign_combined_subject_sub_subject_class(c_subject, subjectID, cls, timetable_editor, c_s_entry)
     
     subject.classes.pop(cls.id)
     
@@ -1569,6 +2044,10 @@ def deassign_subject_class(subjectID: ID, cls: Class, timetable_editor: SchoolTi
         
         if subjectID in cls.level.subjects_occurence and next((False for c in subject.classes.values() if cls.level.id == c.level.id), True):
             cls.level.subjects_occurence.pop(subjectID)
+            
+            if entry:
+                cl_entry: BaseSettingEntry[ClassLevel] = entry.i_parent._window.classes_widget.widgets[cls.level.id]
+                cl_entry.subjects_info_list.popWidget(subjectID)
     
     combination_widget = timetable_editor.combination_widgets[cls.level.id]
     
@@ -1585,7 +2064,21 @@ def deassign_subject_class(subjectID: ID, cls: Class, timetable_editor: SchoolTi
                 else:
                     cb.removeItem(index)
 
-def deassign_teacher(teacher: Teacher, subjectID: ID, timetable_editor: SchoolTimetableEditor, c_subjects: Optional[list[CombinedSubject]] = None, t_cbox: Optional[Teacher_DropdownCheckBoxes] = None):
+def deassign_teacher(teacher: Teacher, subjectID: ID, timetable_editor: SchoolTimetableEditor, c_subjects: Optional[list[CombinedSubject]] = None, t_cbox: Optional[Teacher_DropdownCheckBoxes] = None, entry: Optional[BaseSettingEntry] = None):
+    t_entry = None
+    s_entry = None
+    
+    if isinstance(entry.entry, Subject):
+        t_entry = entry.i_parent._window.staff_widget.widgets[teacher.id]
+        s_entry = entry
+    elif isinstance(entry.entry, Teacher):
+        t_entry = entry
+        s_entry = entry.i_parent._window.subjects_widget.widgets[subjectID]
+    
+    if entry:
+        t_entry.subjects_info_list.popWidget(subjectID)
+        s_entry.teacher_info_list.popWidget(teacher.id)
+    
     if t_cbox:
         t_cbox.removeSubject(subjectID)
     
@@ -1601,7 +2094,7 @@ def deassign_teacher(teacher: Teacher, subjectID: ID, timetable_editor: SchoolTi
         cls_subject = cls.subjects[subject.id]
         
         if cls_subject.teacher and cls_subject.teacher.id == teacher.id:
-            deassign_subject_class_teacher(subject.id, cls, timetable_editor)
+            deassign_subject_class_teacher(subject.id, cls, timetable_editor, t_entry)
     
     if c_subjects:
         for c_subject in c_subjects:
@@ -1615,9 +2108,12 @@ def deassign_teacher(teacher: Teacher, subjectID: ID, timetable_editor: SchoolTi
                 cls_subject = next(s for s in cls.subjects[c_subject.id].subjects if s.id == subjectID)
                 
                 if cls_subject.teacher and cls_subject.teacher.id == teacher.id:
-                    deassign_combined_subject_class_teacher(c_subject.id, subject.id, cls, timetable_editor)
+                    deassign_combined_subject_class_teacher(c_subject.id, subject.id, cls, timetable_editor, t_entry)
 
-def deassign_combined_subject_class_teacher(combinedSubjectID: ID, subjectID: ID, cls: Class, timetable_editor: SchoolTimetableEditor):
+def deassign_combined_subject_class_teacher(combinedSubjectID: ID, subjectID: ID, cls: Class, timetable_editor: SchoolTimetableEditor, entry: Optional[BaseSettingEntry[Teacher]] = None):
+    if entry:
+        entry.final_subject_class_selection_info_list.get(subjectID).inner_widget.popWidget(cls.id)
+    
     if combinedSubjectID not in cls.subjects:
         return
     
@@ -1634,8 +2130,16 @@ def deassign_combined_subject_class_teacher(combinedSubjectID: ID, subjectID: ID
     if cls_subject.name.first is None:
         timetable_editor.update_subject_name(cls_subject)
 
-def deassign_combined_subject_sub_subject_class(c_subject: CombinedSubject, subjectID: ID, cls: Class, timetable_editor: SchoolTimetableEditor):
-    deassign_combined_subject_class_teacher(c_subject.id, subjectID, cls, timetable_editor)
+def deassign_combined_subject_sub_subject_class(c_subject: CombinedSubject, subjectID: ID, cls: Class, timetable_editor: SchoolTimetableEditor, entry: Optional[BaseSettingEntry[CombinedSubject]] = None):
+    t_entry = None
+    
+    if entry and c_subject.id in cls.subjects:
+            s_s = next(s for s in cls.subjects[c_subject.id] if s.id == subjectID)
+            
+            if s_s.teacher:
+                t_entry = entry.i_parent._window.staff_widget.widgets[s_s.teacher.id]
+    
+    deassign_combined_subject_class_teacher(c_subject.id, subjectID, cls, timetable_editor, t_entry)
     
     subject = SCHOOL.subjects[subjectID]
     
@@ -1647,6 +2151,10 @@ def deassign_combined_subject_sub_subject_class(c_subject: CombinedSubject, subj
         
         if c_subject.id in cls.level.subjects_occurence and next((False for clses in c_subject.classes.values() for c in clses.values() if cls.level.id == c.level.id), True):
             cls.level.subjects_occurence.pop(c_subject.id)
+            
+            if entry:
+                cl_entry = entry.i_parent._window.classes_widget.widgets[cls.level.id]
+                cl_entry.subjects_info_list.popWidget(c_subject.id)
     
     if subjectID not in cls.subjects:
         if cls.id in subject.classes:
@@ -1659,6 +2167,10 @@ def deassign_combined_subject_sub_subject_class(c_subject: CombinedSubject, subj
             min_rem = min((week_total - sum((cls.level.subjects_occurence[s.id].week_max for s in cls.subjects.values() if s.id in cls.level.subjects_occurence), start=0) for cls in cls.level.classes.values()), default=week_total)
             
             cls.level.subjects_occurence[subjectID] = SubjectOccurrance(min(per_day, min_rem), min(per_week, min_rem))
+            
+            if entry:
+                cl_entry = entry.i_parent._window.classes_widget.widgets[cls.level.id]
+                cl_entry.add_subject_info(subject)
     
     combination_widget = timetable_editor.combination_widgets[cls.level.id]
     
@@ -1675,24 +2187,31 @@ def deassign_combined_subject_sub_subject_class(c_subject: CombinedSubject, subj
                 else:
                     cb.removeItem(index)
 
-def deassign_combined_subject_sub_subject(c_subject: CombinedSubject, subjectID: ID, timetable_editor: SchoolTimetableEditor, parent: BaseSettingEntry, cs_cbox: Optional[CombinedSubject_DropdownCheckBoxes] = None):
+def deassign_combined_subject_sub_subject(c_subject: CombinedSubject, subjectID: ID, timetable_editor: SchoolTimetableEditor, cs_cbox: Optional[CombinedSubject_DropdownCheckBoxes] = None, entry: Optional[BaseSettingEntry[CombinedSubject]] = None):
+    if entry:
+        entry.child_subjects_info_list.popWidget(subjectID)
+    
     if cs_cbox:
         cs_cbox.removeSubject(subjectID)
     
     for cls in c_subject.classes[subjectID].copy().values():
-        deassign_combined_subject_sub_subject_class(c_subject, subjectID, cls, timetable_editor)
+        deassign_combined_subject_sub_subject_class(c_subject, subjectID, cls, timetable_editor, entry)
     
-    c_subject.classes.pop(subjectID)
-    c_subject.subjects.pop(next(i for i, s in enumerate(c_subject.subjects) if s.id == subjectID))
+    if subjectID in c_subject.classes:
+        c_subject.classes.pop(subjectID)
+        c_subject.subjects.pop(next(i for i, s in enumerate(c_subject.subjects) if s.id == subjectID))
     
-    if parent.settings_screen and not parent.settings_screen.simple_line_edit.text():
-        parent._simple_name_changed(parent.settings_screen.simple_line_edit.text())
+    if entry and entry.settings_screen and not entry.settings_screen.simple_line_edit.text():
+        entry._simple_name_changed(entry.settings_screen.simple_line_edit.text())
 
-def assign_subject_class_teacher(teacher: Teacher, subjectID: ID, cls: Class, timetable_editor: SchoolTimetableEditor):
+def assign_subject_class_teacher(teacher: Teacher, subjectID: ID, cls: Class, timetable_editor: SchoolTimetableEditor, entry: Optional[BaseSettingEntry[Teacher]] = None):
     cls.subjects[subjectID].teacher = teacher
     timetable_editor.timetable_widgets[cls.level.id][cls.id].change_subject_amount(subjectID, cls.level.subjects_occurence[subjectID].week_max)
+    
+    if entry:
+        entry.add_class_subject_info(cls.subjects[subjectID], cls)
 
-def assign_subject_class(subject: Subject, cls: Class, timetable_editor: SchoolTimetableEditor):
+def assign_subject_class(subject: Subject, cls: Class, timetable_editor: SchoolTimetableEditor, entry: Optional[BaseSettingEntry[Subject]] = None):
     subject.classes[cls.id] = cls
     cls.subjects[subject.id] = subject.passCopy()
     
@@ -1703,20 +2222,40 @@ def assign_subject_class(subject: Subject, cls: Class, timetable_editor: SchoolT
         min_rem = min((week_total - sum((cls.level.subjects_occurence[s.id].week_max for s in cls.subjects.values() if s.id in cls.level.subjects_occurence), start=0) for cls in cls.level.classes.values()), default=week_total)
         
         cls.level.subjects_occurence[subject.id] = SubjectOccurrance(min(per_day, min_rem), min(per_week, min_rem))
+        
+        if entry:
+            entry.i_parent._window.classes_widget.widgets[cls.level.id].add_subject_info(subject)
     
     for combo_dict in timetable_editor.combination_widgets[cls.level.id].combo_box_widgets:
         for cb in combo_dict["subjects"]:
             if next((False for i in range(cb.count()) if cb.itemData(i) == subject.id), True):
                 cb.addItem(subject.name.full(), userData=subject.id)
+    
+    if entry:
+        entry.add_class_info(cls)
 
-def assign_teacher(teacher: Teacher, subjectID: ID, t_cbox: Optional[Teacher_DropdownCheckBoxes] = None):
+def assign_teacher(teacher: Teacher, subjectID: ID, t_cbox: Optional[Teacher_DropdownCheckBoxes] = None, entry: Optional[BaseSettingEntry] = None):
+    t_entry = None
+    s_entry = None
+    
+    if isinstance(entry.entry, Subject):
+        t_entry = entry.i_parent._window.staff_widget.widgets[teacher.id]
+        s_entry = entry
+    elif isinstance(entry.entry, Teacher):
+        t_entry = entry
+        s_entry = entry.i_parent._window.subjects_widget.widgets[subjectID]
+    
+    if entry:
+        t_entry.add_subject_info(SCHOOL.subjects[subjectID])
+        s_entry.add_teacher_info(teacher)
+    
     subject = SCHOOL.subjects[subjectID]
     
     teacher.subjects[subjectID] = subject
     
-    combined_subjects = [s for s in SCHOOL.subjects.values() if isinstance(s, CombinedSubject) and subject.id in s.classes]
-    
     if t_cbox:
+        combined_subjects = [s for s in SCHOOL.subjects.values() if isinstance(s, CombinedSubject) and subject.id in s.classes]
+        
         if next((True for s in combined_subjects if set(s.classes[subject.id]) != set(subject.classes)), False) and subjectID not in t_cbox.subject_check_box_tracker:
             t_cbox.addSubject(subject)
         
@@ -1726,7 +2265,7 @@ def assign_teacher(teacher: Teacher, subjectID: ID, t_cbox: Optional[Teacher_Dro
             else:
                 t_cbox.addCombinedSubject(c_subj)
 
-def assign_combined_subject_class_teacher(combinedSubjectID: ID, subjectID: ID, teacher: Teacher, cls: Class, timetable_editor: SchoolTimetableEditor):
+def assign_combined_subject_class_teacher(combinedSubjectID: ID, subjectID: ID, teacher: Teacher, cls: Class, timetable_editor: SchoolTimetableEditor, entry: Optional[BaseSettingEntry[Teacher]] = None):
     cls_subject = cls.subjects[combinedSubjectID]
     
     c_cls_subject = next(s for s in cls_subject.subjects if s.id == subjectID)
@@ -1737,12 +2276,21 @@ def assign_combined_subject_class_teacher(combinedSubjectID: ID, subjectID: ID, 
     
     if cls_subject.name.first is None:
         timetable_editor.update_subject_name(cls_subject)
+    
+    if entry:
+        entry.add_class_subject_info(SCHOOL.subjects[subjectID], cls)
 
-def assign_combined_subject_sub_subject_class(c_subject: CombinedSubject, subjectID: ID, cls: Class, timetable_editor: SchoolTimetableEditor):
+def assign_combined_subject_sub_subject_class(c_subject: CombinedSubject, subjectID: ID, cls: Class, timetable_editor: SchoolTimetableEditor, entry: Optional[BaseSettingEntry[CombinedSubject]] = None):
     c_subject.classes[subjectID][cls.id] = cls
     
     if subjectID in cls.subjects:
-        deassign_subject_class_teacher(subjectID, cls, timetable_editor)
+        t_entry = None
+        
+        if entry:
+            if cls.subjects[subjectID].teacher is not None:
+                t_entry: BaseSettingEntry[Teacher] = entry.i_parent._window.staff_widget.widgets[cls.subjects[subjectID].teacher.id]
+        
+        deassign_subject_class_teacher(subjectID, cls, timetable_editor, t_entry)
         cls.subjects.pop(subjectID)
     
     cls.subjects[c_subject.id] = c_subject.passCopy()
@@ -1757,75 +2305,100 @@ def assign_combined_subject_sub_subject_class(c_subject: CombinedSubject, subjec
         min_rem = min((week_total - sum((cls.level.subjects_occurence[s.id].week_max for s in cls.subjects.values() if s.id in cls.level.subjects_occurence), start=0) for cls in cls.level.classes.values()), default=week_total)
         
         cls.level.subjects_occurence[c_subject.id] = SubjectOccurrance(min(per_day, min_rem), min(per_week, min_rem))
+            
+        if entry:
+            cl_entry = entry.i_parent._window.classes_widget.widgets[cls.level.id]
+            cl_entry.add_subject_info(c_subject)
+    
+    if entry:
+        entry.child_subjects_info_list.popWidget(subjectID)
 
-def assign_combined_subject_sub_subject(c_subject: CombinedSubject, subject: Subject, parent: BaseSettingEntry, cs_cbox: Optional[CombinedSubject_DropdownCheckBoxes] = None):
+def assign_combined_subject_sub_subject(c_subject: CombinedSubject, subject: Subject, cs_cbox: Optional[CombinedSubject_DropdownCheckBoxes] = None, entry: Optional[BaseSettingEntry[CombinedSubject]] = None):
     c_subject.classes[subject.id] = {}
     c_subject.subjects.append(subject)
     
     if cs_cbox:
         cs_cbox.addSubject(subject)
     
-    if parent.settings_screen and not parent.settings_screen.simple_line_edit.text():
-        parent._simple_name_changed(parent.settings_screen.simple_line_edit.text())
+    if entry:
+        if entry.settings_screen and not entry.settings_screen.simple_line_edit.text():
+            entry._simple_name_changed(entry.settings_screen.simple_line_edit.text())
+        
+        entry.add_child_subject_info(SCHOOL.subjects[subject.id])
 
 # Deletions
-def delete_subject(subjectID: ID, timetable_editor: SchoolTimetableEditor, attendance_manager: AttendanceManager, subjects_setting_widget: BaseSettingWidget):
+def delete_subject(subjectID: ID, timetable_editor: SchoolTimetableEditor, attendance_manager: AttendanceManager, entry: Optional[BaseSettingEntry[Subject]] = None):
     subject: Subject = SCHOOL.subjects[subjectID]
     c_subjects = [s for s in SCHOOL.subjects.values() if isinstance(s, CombinedSubject) and subjectID in s.classes]
     
-    if c_subjects:
-        for c_subject in c_subjects:
-            deassign_combined_subject_sub_subject(c_subject, subjectID, timetable_editor, subjects_setting_widget.widgets[c_subject.id])
-    
     for cls in subject.classes.copy().values():
-        deassign_subject_class(subjectID, cls, timetable_editor)
+        deassign_subject_class(subjectID, cls, timetable_editor, c_subjects, entry)
     
     for teacher in SCHOOL.teachers.values():
         if subjectID in teacher.subjects:
-            deassign_teacher(teacher, subjectID, timetable_editor)
+            deassign_teacher(teacher, subjectID, timetable_editor, c_subjects, entry=entry)
+    
+    if c_subjects:
+        for c_subject in c_subjects:
+            c_s_entry = None
+            
+            if entry is not None:
+                c_s_entry = entry.i_parent.widgets[c_subject.id]
+            
+            deassign_combined_subject_sub_subject(c_subject, subjectID, timetable_editor, entry=c_s_entry)
     
     attendance_manager.punctuality_graph_widget.delete_subject(subjectID)
     attendance_manager.attendance_chart_widget.delete_subject(subjectID)
 
-def delete_combined_subject(combinedSubjectID: ID, timetable_editor: SchoolTimetableEditor, attendance_manager: AttendanceManager):
+def delete_combined_subject(combinedSubjectID: ID, timetable_editor: SchoolTimetableEditor, attendance_manager: AttendanceManager, entry: Optional[BaseSettingEntry[CombinedSubject]] = None):
     c_subject: CombinedSubject = SCHOOL.subjects[combinedSubjectID]
     
     for subjectID, subject_classes in c_subject.classes.copy().items():
         for cls in subject_classes.copy().values():
-            deassign_combined_subject_sub_subject_class(c_subject, subjectID, cls, timetable_editor)
+            deassign_combined_subject_sub_subject_class(c_subject, subjectID, cls, timetable_editor, entry)
         
-        deassign_combined_subject_sub_subject(c_subject, subjectID, timetable_editor)
+        deassign_combined_subject_sub_subject(c_subject, subjectID, timetable_editor, entry=entry)
         
         attendance_manager.punctuality_graph_widget.delete_subject(subjectID)
     
-def delete_teacher(teacherID: ID, timetable_editor: SchoolTimetableEditor):
+def delete_teacher(teacherID: ID, timetable_editor: SchoolTimetableEditor, entry: Optional[BaseSettingEntry[Teacher]] = None):
     teacher = SCHOOL.teachers[teacherID]
     
     for subjectID in teacher.subjects.copy():
         c_subjects = [s for s in SCHOOL.subjects.values() if isinstance(s, CombinedSubject) and subjectID in s.classes]
         
-        deassign_teacher(teacher, subjectID, timetable_editor, c_subjects)
+        deassign_teacher(teacher, subjectID, timetable_editor, c_subjects, entry=entry)
 
-def delete_class(classID: CLASS_ID, timetable_editor: SchoolTimetableEditor):
+def delete_class(classID: CLASS_ID, timetable_editor: SchoolTimetableEditor, entry: Optional[BaseSettingEntry[ClassLevel]] = None):
     cls = SCHOOL.class_levels[classID.class_level_id].classes[classID]
     
     for subjectID, subject in cls.subjects.copy().items():
         if isinstance(subject, Subject):
-            deassign_subject_class(subjectID, cls, timetable_editor)
+            s_entry =  None
+            
+            if entry:
+                s_entry = entry.i_parent._window.subjects_widget.widgets[subjectID]
+            
+            deassign_subject_class(subjectID, cls, timetable_editor, entry=s_entry)
     
     for subject in cls.subjects.copy().values():
         if isinstance((c_subject := subject), CombinedSubject):
             for subSubjectID in c_subject.classes:
-                deassign_combined_subject_sub_subject_class(c_subject, subSubjectID, cls, timetable_editor)
+                c_s_entry =  None
+                
+                if entry:
+                    c_s_entry = entry.i_parent._window.subjects_widget.widgets[c_subject.id]
+                
+                deassign_combined_subject_sub_subject_class(c_subject, subSubjectID, cls, timetable_editor, c_s_entry)
     
     timetable_editor.delete_timetable_class(cls)
     SCHOOL.class_levels.remove_class(cls.level.id, classID)
 
-def delete_class_level(classLevelID: ID, timetable_editor: SchoolTimetableEditor):
+def delete_class_level(classLevelID: ID, timetable_editor: SchoolTimetableEditor, entry: Optional[BaseSettingEntry[ClassLevel]] = None):
     class_level: ClassLevel = SCHOOL.class_levels[classLevelID]
     
     for cls in class_level.classes.values():
-        delete_class(cls, timetable_editor)
+        delete_class(cls, timetable_editor, entry)
     
     timetable_editor.delete_timetable_level(classLevelID)
     
@@ -1835,7 +2408,7 @@ def delete_class_level(classLevelID: ID, timetable_editor: SchoolTimetableEditor
     SCHOOL.settings.TIMETABLE_time_settings.pop(classLevelID)
 
 # Names Update
-def subject_name_update(subjectID: ID, timetable_editor: SchoolTimetableEditor, subjects_setting_widget: BaseSettingWidget):
+def subject_name_update(subjectID: ID, timetable_editor: SchoolTimetableEditor, entry: BaseSettingEntry[Subject]):
     subject: Subject = SCHOOL.subjects[subjectID]
     
     cls_lvl_ids = []
@@ -1845,6 +2418,8 @@ def subject_name_update(subjectID: ID, timetable_editor: SchoolTimetableEditor, 
             cls_lvl_ids.append(cls.level.id)
         else:
             continue
+        
+        entry.i_parent._window.classes_widget.widgets[cls.level.id].update_subject_info(subject)
         
         for combo_dict in timetable_editor.combination_widgets[cls.level.id].combo_box_widgets:
             for cb in combo_dict["subjects"]:
@@ -1862,15 +2437,29 @@ def subject_name_update(subjectID: ID, timetable_editor: SchoolTimetableEditor, 
                         
                         cb.blockSignals(False)
     
+    for teacher in SCHOOL.teachers.values():
+        if subjectID in teacher.subjects:
+            entry.i_parent._window.staff_widget.widgets[teacher.id].update_subject_info(subject)
+            entry.i_parent._window.staff_widget.widgets[teacher.id].update_class_subject_info(subject)
+    
     c_subjects = [s for s in SCHOOL.subjects.values() if isinstance(s, CombinedSubject) and subjectID in s.classes and s.name.first is None]
     
     timetable_editor.update_subject_name(subject)
     
     for c_subject in c_subjects:
-        if c_subject.id in subjects_setting_widget.widgets:
-            combined_subject_name_update(c_subject.id, timetable_editor, subjects_setting_widget.widgets[c_subject.id])
+        if c_subject.id in entry.i_parent.widgets:
+            entry.i_parent.widgets[c_subject.id].update_child_subject_info(subject)
+            entry.i_parent.widgets[c_subject.id].update_subject_offering_class_info(subject)
+            
+            for cls in c_subject.classes[subjectID].values():
+                cls_subj = next(s for s in cls.subjects[c_subject.id].subjects if s.id == subjectID)
+                
+                if cls_subj.teacher:
+                    entry.i_parent._window.staff_widget.widgets[cls_subj.teacher.id].update_class_subject_info(cls_subj)
+            
+            combined_subject_name_update(c_subject.id, timetable_editor, entry.i_parent.widgets[c_subject.id])
 
-def combined_subject_name_update(combinedSubjectID: ID, timetable_editor: SchoolTimetableEditor, parent: BaseSettingEntry):
+def combined_subject_name_update(combinedSubjectID: ID, timetable_editor: SchoolTimetableEditor, entry: BaseSettingEntry[CombinedSubject]):
     c_subject = SCHOOL.subjects[combinedSubjectID]
     
     cls_lvl_ids = []
@@ -1881,6 +2470,8 @@ def combined_subject_name_update(combinedSubjectID: ID, timetable_editor: School
                 cls_lvl_ids.append(cls.level.id)
             else:
                 continue
+            
+            entry.i_parent._window.classes_widget.widgets[cls.level.id].update_subject_info(c_subject)
             
             for combo_dict in timetable_editor.combination_widgets[cls.level.id].combo_box_widgets:
                 for cb in combo_dict["subjects"]:
@@ -1898,31 +2489,52 @@ def combined_subject_name_update(combinedSubjectID: ID, timetable_editor: School
                         
                         cb.blockSignals(False)
     
-    if parent.settings_screen:
-        if not parent.settings_screen.simple_line_edit.text():
+    if entry.settings_screen:
+        if not entry.settings_screen.simple_line_edit.text():
             if c_subject.name.abbrev:
                 default = f"Default: {c_subject.name.abbrev}"
-                parent.settings_screen.status_widget.removeLinient("EmptyNameWarning")
+                entry.settings_screen.status_widget.removeLinient("EmptyNameWarning")
             else:
                 default = "No Child Subjects"
-                parent.simple_name_empty("")
+                entry.simple_name_empty("")
             
-            parent.settings_screen.simple_line_edit.setPlaceholderText(f"{parent.simple_placeholder}; {default}")
+            entry.settings_screen.simple_line_edit.setPlaceholderText(f"{entry.simple_placeholder}; {default}")
     
     timetable_editor.update_subject_name(c_subject)
 
-def teacher_name_update(teacherID: ID, timetable_editor: SchoolTimetableEditor):
+def teacher_name_update(teacherID: ID, timetable_editor: SchoolTimetableEditor, entry: BaseSettingEntry[Teacher]):
     teacher = SCHOOL.teachers[teacherID]
     
     for subjectID, subject in teacher.subjects.items():
+        entry.i_parent._window.subjects_widget.widgets[subjectID].update_teacher_info(teacher)
+        
         for cls in subject.classes.values():
             if (cls_subj := cls.subjects.get(subjectID)) and cls_subj.teacher and cls_subj.teacher.id == teacherID:
                 timetable_editor.update_subject_name(subject, cls)
 
-def class_name_update(classID: CLASS_ID, timetable_editor: SchoolTimetableEditor):
+def class_name_update(classID: CLASS_ID, timetable_editor: SchoolTimetableEditor, entry: BaseSettingEntry[ClassLevel]):
     cls = SCHOOL.class_levels[classID.class_level_id].classes[classID]
     
     timetable_editor.update_class_name(cls)
+    
+    entry.i_parent._window.classes_widget.widgets[cls.level.id].update_sub_class_info(cls)
+    
+    for prefect in SCHOOL.prefects.values():
+        if prefect.cls and classID == prefect.cls.id:
+            entry.i_parent._window.staff_widget.widgets[prefect.id].set_class_label_text()
+    
+    for subject in cls.subjects.values():
+        if isinstance(subject, Subject):
+            entry.i_parent._window.subjects_widget.widgets[subject.id].update_class_info(cls)
+            
+            if subject.teacher:
+                entry.i_parent._window.staff_widget.widgets[subject.teacher.id].update_class_subject_info(subject, cls)
+        elif isinstance(subject, CombinedSubject):
+            entry.i_parent._window.subjects_widget.widgets[subject.id].update_subject_offering_class_info(subject, cls)
+            
+            for s in subject.subjects:
+                if s.teacher:
+                    entry.i_parent._window.staff_widget.widgets[s.teacher.id].update_class_subject_info(s, cls)
     
     for combo_dict in timetable_editor.combination_widgets[cls.level.id].combo_box_widgets:
         for cb in combo_dict["classes"]:
@@ -1940,8 +2552,11 @@ def class_name_update(classID: CLASS_ID, timetable_editor: SchoolTimetableEditor
                 
                 cb.blockSignals(False)
 
-def class_level_name_update(classLevelID: ID, timetable_editor: SchoolTimetableEditor):
+def class_level_name_update(classLevelID: ID, timetable_editor: SchoolTimetableEditor, entry: BaseSettingEntry[ClassLevel]):
     class_level = SCHOOL.class_levels[classLevelID]
+    
+    for c_id in class_level.classes:
+        class_name_update(c_id, timetable_editor, entry)
     
     timetable_editor.update_class_level_name(class_level)
     

@@ -2,7 +2,6 @@ import platform
 import subprocess
 
 import threading
-
 from communication import BaseCommSystem, CommDevices, CommSetupDialog
 from utils import *
 from imports import *
@@ -288,8 +287,6 @@ class Window(QMainWindow):
             self.status_bar.addMessage(status_list[status_index], "SyncStatusChanged", msg)
         
         self.sync.sync_status_changed.connect(sync_status_changed_func)
-        
-        self.sync.start()
     
     def _sync_reload(self, changes: list[dict]):
         for change in changes:
@@ -430,10 +427,10 @@ class Window(QMainWindow):
     
     def connection_error_func(self, e: Exception, conn_error: bool = True):
         if conn_error:
-            response = QMessageBox.warning(None, type(e).__name__, str(e) + "\n\nTry again?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            response = QMessageBox.warning(None, type(e).__name__, str(e) + "\n\nOpen Connection Dialog?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         else:
             response = QMessageBox.warning(None, type(e).__name__, str(e))
-        
+        traceback.print_exception(e)
         if not self.connection_screen.isActiveWindow() and response == QMessageBox.StandardButton.Yes:
             self.connection_screen.exec()
     
@@ -600,7 +597,7 @@ class Window(QMainWindow):
         # File Menu
         file_menu = menubar.addMenu("File")
         edit_menu = menubar.addMenu("Edit")
-        attendance_menu = menubar.addMenu("Attendance")
+        connection_menu = menubar.addMenu("Connection")
         go_menu = menubar.addMenu("Go")
         palette_menu = menubar.addMenu("Palette")
         help_menu = menubar.addMenu("Help")
@@ -637,7 +634,26 @@ class Window(QMainWindow):
         edit_menu.addSeparator()
         edit_menu.addAction("Find", "Ctrl+F", coming_soon)
         
-        attendance_menu.addAction("Connection", "Ctrl+Shift+A", lambda: self.connection_screen.exec())
+        def sync_state_changed(state: bool):
+            if SCHOOL.settings.sync_enabled != state:
+                SCHOOL.settings.sync_enabled = state
+                
+                if state:
+                    self.sync.start()
+                else:
+                    self.sync.stop()
+        
+        sync_action = QAction("Enable General Sync", self)
+        sync_action.setCheckable(True)
+        
+        if SCHOOL.settings.sync_enabled:
+            sync_action.setChecked(True)
+            self.sync.start()
+        
+        sync_action.triggered.connect(sync_state_changed)
+        
+        connection_menu.addAction("Attendance Device", "Ctrl+Shift+A", lambda: self.connection_screen.exec())
+        connection_menu.addAction(sync_action)
         
         self.go_back_action = go_menu.addAction("Back", self.go_back)
         self.go_forward_action = go_menu.addAction("Forward", self.go_forward)
@@ -692,7 +708,7 @@ class Window(QMainWindow):
             elif reply == QMessageBox.StandardButton.Cancel:
                 a0.ignore()
                 return
-            else:
+            elif self.file.path is None:
                 root_path = self.staff_widget.root_profile_image_path()
                 
                 for path in root_path.glob("*"):

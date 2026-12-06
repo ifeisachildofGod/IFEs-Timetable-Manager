@@ -1465,16 +1465,16 @@ class SettingsScreen[_T](BaseWidget):
         self.sync = sync
 
         # Heading section
-        go_back_button = BaseWidget()
-        go_back_button.clicked.connect(self.go_back)
-        go_back_button.setProperty("class", "SpecialBG2Hover BorderRadiused")
-        go_back_button.setContentsMargins(10, 10, 10, 10)
-        go_back_button.addWidget(svg := SvgWidget("src/images/svg/direction.svg"))
+        self.go_back_button = BaseWidget()
+        self.go_back_button.clicked.connect(self.go_back)
+        self.go_back_button.setProperty("class", "SpecialBG2Hover BorderRadiused")
+        self.go_back_button.setContentsMargins(10, 10, 10, 10)
+        self.go_back_button.addWidget(svg := SvgWidget("src/images/svg/direction.svg"))
         svg.set_all_colors(THEME_MANAGER.process_stylesheet("{text}"))
 
         self.top_widget = BaseWidget(QHBoxLayout)
         
-        self.top_widget.addWidget(go_back_button)
+        self.top_widget.addWidget(self.go_back_button)
         self.top_widget.addStretch()
 
         # Name Inputs
@@ -1748,11 +1748,12 @@ class SettingsScreen[_T](BaseWidget):
     def go_back(self):
         self.i_parent.add_buttons_widget.setVisible(True)
         
+        self._parent.settings_screen_closed.emit()
+        
         self.stack.setCurrentWidget(self.i_parent.central_widget)
         self.stack.removeWidget(self)
         QTimer.singleShot(100, lambda: self.deleteLater())
         
-        self._parent.settings_screen_closed.emit()
         self._parent.settings_screen = None
 
 class BaseSettingEntry[_T](BaseWidget):
@@ -1779,11 +1780,13 @@ class BaseSettingEntry[_T](BaseWidget):
         self.setProperty("class", "SettingEntry")
         self.setContentsMargins(15, 0, 15, 0)
         
-        self.id = id or ID(uuid4())
+        self.id = id or ID(str(uuid4()).replace("-", ""))
         self.entry = entry or self.new()
         self.i_parent = i_parent
         self.stack = stack
         self.sync = sync
+        
+        self.id = self.entry.id
 
         self.settings_screen = None
 
@@ -1920,8 +1923,8 @@ class BaseSettingEntry[_T](BaseWidget):
         
         return link_func
     
-    def get_link(self, name: str, action: Optional[Callable[[], None]] = None):
-        link = CustomLabel(name)
+    def get_link(self, name: Optional[str] = None, action: Optional[Callable[[], None]] = None):
+        link = CustomLabel(name) if name is not None else CustomLabel()
         link.setProperty("class", "Link")
         link.setCursor(Qt.CursorShape.PointingHandCursor)
         
