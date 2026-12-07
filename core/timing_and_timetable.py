@@ -23,13 +23,16 @@ class Time:
             time.minute += other.minute
             time.second += other.second
         elif isinstance(other, int):
-            time.second = other
+            time.second += other
         else:
             raise TypeError(f"Cannot add {type(other)} to Time")
         
         time.normalize()
         
         return time
+    
+    def __sub__(self, other: "Time | int"):
+        return self.__add__(-other)
     
     def __radd__(self, other):
         self.__add__(other)
@@ -65,33 +68,26 @@ class Time:
         min_add = self.hour % 1
         
         # Hour
-        _carry = int(self.hour // 24)
-        
-        if _carry:
-            if not hasattr(self, "_carry"):
-                self._carry = 0
-            
-            self._carry += int(self.hour // 24)
-        
-        self.hour //= 1
-        self.hour %= 24
+        if not hasattr(self, "_carry"):
+            self._carry = 0
         
         # Minutes
         self.minute += min_add * 60
         
         sec_add = self.minute % 1
         
+        # Seconds
+        self.second += sec_add * 60
+        self.minute += self.second // 60
         self.hour += self.minute // 60
+        
+        self._carry += self.hour // 24
+        
+        self.hour //= 1
+        self.hour %= 24
         
         self.minute //= 1
         self.minute %= 60
-        
-        self.minute = int(self.minute)
-        
-        # Seconds
-        self.second += sec_add * 60
-        
-        self.minute += self.second // 60
         
         self.second %= 60
         
@@ -116,6 +112,43 @@ class Period:
     
     def __repr__(self):
         return self.to_str()
+    
+    def __mul__(self, other: int):
+        self.time *= other
+        
+        addition = self.time._carry if hasattr("_carry", self.time) else 0
+        
+        return Period(self.time, self.day, self.date, self.month, self.year) + addition
+    
+    def __add__(self, other: "Period | Time | int"):
+        period = self.copy()
+        
+        if isinstance(other, Period):
+            period.time.second += other.in_seconds()
+        elif isinstance(other, Time):
+            period.time.hour += other.hour
+            period.time.minute += other.minute
+            period.time.second += other.second
+        elif isinstance(other, int):
+            period.time.second += other
+        else:
+            raise TypeError(f"Cannot add {type(other)} to Period")
+        
+        period.normalize()
+        
+        return period
+    
+    def __sub__(self, other: "Period | Time | int"):
+        return self.__add__(-other)
+    
+    def __rmul__(self, other):
+        self.__mul__(other)
+    
+    def __radd__(self, other):
+        self.__add__(other)
+    
+    def __rsub__(self, other):
+        self.__sub__(other)
     
     def in_seconds(self):
         months = list(MONTHS_OF_THE_YEAR)
@@ -145,9 +178,7 @@ class Period:
     def normalize(self):
         self.time.normalize()
         
-        _time_carry = 0
-        if hasattr(self.time, "_carry"):
-            _time_carry = self.time._carry
+        _time_carry = self.time._carry if hasattr(self.time, "_carry") else 0
         
         self.date += _time_carry
         
@@ -224,6 +255,9 @@ MONTHS_OF_THE_YEAR = {
     "November": 30,
     "December": 31,
 }
+
+DAY = 60 * 60 * 24
+
 
 def positionify(number: int | str, default: str | None = ...):
     if isinstance(number, int):

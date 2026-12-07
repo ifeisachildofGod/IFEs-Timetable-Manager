@@ -725,11 +725,14 @@ class GeneralPeriodEditor(BaseWidget):
         
         self.__init = True
         
+        self._force = False
+        
         self.setContentsMargins(5, 5, 5, 5)
         self.setProperty("class", "BorderRadiused BG2")
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
         
         self._window = window
+        self._months_list = list(MONTHS_OF_THE_YEAR)
         
         min_year = 1982
         max_year = Period.from_time_str(time.ctime()).year + 200
@@ -740,10 +743,10 @@ class GeneralPeriodEditor(BaseWidget):
         self.min_period = min_period or self._default_min_period.copy()
         self.max_period = max_period or self._default_max_period.copy()
         
-        self.period = period
-        if self.period is None:
-            self.period = Period.from_time_str(time.ctime())
-            self.period.time = Time(0, 0, 0)
+        p = Period.from_time_str(time.ctime())
+        p.time = Time(0, 0, 0)
+        
+        self.period = period if period is not None else p
         
         self._prev_day_amt = self.period.in_days()
         
@@ -795,11 +798,18 @@ class GeneralPeriodEditor(BaseWidget):
             self.month_cb.setCurrentText(self.min_period.month)
             self.date_sb.setValue(self.min_period.date)
     
+    def set(self, period: Period):
+        self._force = True
+        self.month_cb.setCurrentText(period.month)
+        self.year_sb.setValue(period.year)
+        self.date_sb.setValue(period.date)
+        self._force = False
+    
     def _date_value_changed(self, date: int):
         prev_date = self.period.date
         self.period.date = date
         
-        if not (self.min_period.in_seconds() <= self.period.in_seconds() <= self.max_period.in_seconds()):
+        if not self._force and not (self.min_period.in_seconds() <= self.period.in_seconds() <= self.max_period.in_seconds()):
             self.date_sb.setValue(prev_date)
         
         dodw_index = DAYS_OF_THE_WEEK.index(self.period.day)
@@ -822,7 +832,7 @@ class GeneralPeriodEditor(BaseWidget):
         prev_month = self.period.month
         self.period.month = month
         
-        if not (self.min_period.in_seconds() <= self.period.in_seconds() <= self.max_period.in_seconds()):
+        if not self._force and not (self.min_period.in_seconds() <= self.period.in_seconds() <= self.max_period.in_seconds()):
             self.month_cb.setCurrentText(prev_month)
         
         self.date_sb.setMaximum(MONTHS_OF_THE_YEAR[month] + (1 if month == "February" else 0))
@@ -833,7 +843,7 @@ class GeneralPeriodEditor(BaseWidget):
         prev_year = self.period.year
         self.period.year = year
         
-        if not (self.min_period.in_seconds() <= self.period.in_seconds() <= self.max_period.in_seconds()):
+        if not self._force and not (self.min_period.in_seconds() <= self.period.in_seconds() <= self.max_period.in_seconds()):
             self.year_sb.setValue(prev_year)
         
         self._month_text_changed(self.month_cb.currentText())

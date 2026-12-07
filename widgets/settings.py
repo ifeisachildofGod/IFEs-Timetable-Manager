@@ -19,6 +19,38 @@ from AttendanceApp import AttendanceManager
 _T = TypeVar("_T")
 
 
+class _Teacher_ClassAttendanceWidget(BaseWidget):
+    def __init__(self, entry: AttendanceEntry, cls: Class, period_index: int):
+        super().__init__()
+        
+        self.entry = entry
+        self.cls = cls
+        self.period_index = period_index
+        
+        self.setContentsMargins(10, 10, 10, 10)
+        self.setProperty("class", "BorderRadiused Bordered SpecialBG1")
+        
+        break_period = next(i + 1 for i, s_p in enumerate(self.cls.timetable.table[self.entry.period.day]) if s_p.id == BreakPeriod.id)
+        
+        time_setting = SCHOOL.settings.TIMETABLE_time_settings[self.cls.level.id].get(self.entry.period.day, SCHOOL.settings.TIMETABLE_time_settings[self.cls.level.id]["Everyday"])
+        time_stamps = time_setting.get_timetable_stamps(len(self.cls.timetable.table[self.entry.period.day]), break_period)
+        
+        self.addWidget(QLabel(f"<span style='font-weight: 700; font-size: 28px'>{self.cls.level.name.full()} {self.cls.name}</span>"), alignment=Qt.AlignmentFlag.AlignCenter)
+        self.addWidget(QLabel(f"<span style='font-weight: 900; font-size: 25px; color: {THEME_MANAGER.pallete_get("fg1")};'>{time_stamps[self.period_index]}</span>"), alignment=Qt.AlignmentFlag.AlignCenter)
+        
+        base = BaseWidget(QHBoxLayout)
+        base.setContentsMargins(0, 0, 0, 0)
+        base.setProperty("class", "NoBackground")
+        
+        base.addWidget(QLabel(f"<span style='font-size: 20px; font-weight: 500; color: {THEME_MANAGER.pallete_get("disabled")};'>{positionify(self.period_index + 1)} Period</span>"), stretch=1)
+        base.addWidget(QLabel(f"<span style='font-size: 30px; font-weight: 900; color: {THEME_MANAGER.pallete_get("disabled")};'>●</span>"), stretch=1)
+        base.addWidget(QLabel(f"<span style='font-size: 20px; font-weight: 700; color: {THEME_MANAGER.pallete_get("disabled")};'>{"<br>".join(wrapify_text(self.cls.timetable.table[self.entry.period.day][self.period_index].cls_name(), 20))}</span>"), stretch=1)
+        base.addWidget(QLabel(f"<span style='font-size: 30px; font-weight: 900; color: {THEME_MANAGER.pallete_get("disabled")};'>●</span>"), stretch=1)
+        base.addWidget(QLabel(f"<span style='font-size: 20px; font-weight: 700; color: {THEME_MANAGER.pallete_get("disabled")};'>{self.entry.period.day}, {self.entry.period.date}<br>{self.entry.period.month} {self.entry.period.year}</span>"), stretch=1)
+        
+        self.addWidget(base, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.addWidget(QLabel(f"<span style='font-size: 25px; font-weight: 700; color: {THEME_MANAGER.pallete_get("fg4")};'>Check-{"In" if self.entry.is_check_in else "Out"}</span>"), alignment=Qt.AlignmentFlag.AlignCenter)
+
 class _Prefect_PostEditor(BaseSettingDialog):
     def __init__(self, parent: StaffMainWidget, title: str, attendance_manager: AttendanceManager, sync: SyncManager):
         super().__init__(title)
@@ -1182,33 +1214,24 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
             previous_entry
         )
     
-    def _get_class_attendance_entry_widget(self, entry: AttendanceEntry, cls: Class, period_index: int):
-        entry_widget = BaseWidget()
-        entry_widget.setContentsMargins(10, 10, 10, 10)
-        entry_widget.setProperty("class", "BorderRadiused Bordered SpecialBG1")
+    def _make_filter_class_attendance_func(self, widget: BaseFlowGridWidget):
+        def func(period: Period):
+            for c_att_widget in widget.getChildren(_Teacher_ClassAttendanceWidget):
+                c_att_widget.setVisible(period.year != c_att_widget.entry.period.year or period.month != c_att_widget.entry.period.month or period.date != c_att_widget.entry.period.date)
         
-        break_period = next(i + 1 for i, s_p in enumerate(cls.timetable.table[entry.period.day]) if s_p.id == BreakPeriod.id)
+        return func
+    
+    def _filter_enable_toogled(self, widget: BaseWidget, filter_period_edit: GeneralPeriodEditor, class_attendance_widget: BaseFlowGridWidget):
+        def func(on: bool):
+            widget.setDisabled(not on)
+            
+            if on:
+                filter_period_edit.periodChanged.emit(filter_period_edit.period)
+            else:
+                for c_att_widget in class_attendance_widget.getChildren(_Teacher_ClassAttendanceWidget):
+                    c_att_widget.setVisible(True)
         
-        time_setting = SCHOOL.settings.TIMETABLE_time_settings[cls.level.id].get(entry.period.day, SCHOOL.settings.TIMETABLE_time_settings[cls.level.id]["Everyday"])
-        time_stamps = time_setting.get_timetable_stamps(len(cls.timetable.table[entry.period.day]), break_period)
-        
-        entry_widget.addWidget(QLabel(f"<span style='font-weight: 700; font-size: 28px'>{cls.level.name.full()} {cls.name}</span>"), alignment=Qt.AlignmentFlag.AlignCenter)
-        entry_widget.addWidget(QLabel(f"<span style='font-weight: 900; font-size: 25px; color: {THEME_MANAGER.pallete_get("fg1")};'>{time_stamps[period_index]}</span>"), alignment=Qt.AlignmentFlag.AlignCenter)
-        
-        base = BaseWidget(QHBoxLayout)
-        base.setContentsMargins(0, 0, 0, 0)
-        base.setProperty("class", "NoBackground")
-        
-        base.addWidget(QLabel(f"<span style='font-size: 20px; font-weight: 500; color: {THEME_MANAGER.pallete_get("disabled")};'>{positionify(period_index + 1)} Period</span>"), stretch=1)
-        base.addWidget(QLabel(f"<span style='font-size: 30px; font-weight: 900; color: {THEME_MANAGER.pallete_get("disabled")};'>●</span>"), stretch=1)
-        base.addWidget(QLabel(f"<span style='font-size: 20px; font-weight: 700; color: {THEME_MANAGER.pallete_get("disabled")};'>{"<br>".join(wrapify_text(cls.timetable.table[entry.period.day][period_index].cls_name(), 20))}</span>"), stretch=1)
-        base.addWidget(QLabel(f"<span style='font-size: 30px; font-weight: 900; color: {THEME_MANAGER.pallete_get("disabled")};'>●</span>"), stretch=1)
-        base.addWidget(QLabel(f"<span style='font-size: 20px; font-weight: 700; color: {THEME_MANAGER.pallete_get("disabled")};'>{entry.period.day}, {entry.period.date}<br>{entry.period.month} {entry.period.year}</span>"), stretch=1)
-        
-        entry_widget.addWidget(base, alignment=Qt.AlignmentFlag.AlignCenter)
-        entry_widget.addWidget(QLabel(f"<span style='font-size: 25px; font-weight: 700; color: {THEME_MANAGER.pallete_get("fg4")};'>Check-{"In" if entry.is_check_in else "Out"}</span>"), alignment=Qt.AlignmentFlag.AlignCenter)
-        
-        return entry_widget
+        return func
     
     def update_subject_info(self, subject: Subject):
         self.subjects_info_list.get(subject.id).setText(subject.name.full())
@@ -1312,7 +1335,7 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
         
         if self.settings_screen:
             class_attendance_widget = self.settings_screen.custom_settings_widgets["Class Attendance"]
-            class_attendance_widget.addWidget(self._get_class_attendance_entry_widget(att_entry, cls, s_period_index), alignment=Qt.AlignmentFlag.AlignCenter)
+            class_attendance_widget.getChildren(BaseWidget)[1].addWidget(_Teacher_ClassAttendanceWidget(att_entry, cls, s_period_index), alignment=Qt.AlignmentFlag.AlignCenter)
     
     def get_staff_attendance_data(self):
         weeks_data = {}
@@ -1364,15 +1387,55 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
         return full_y_plot_points
     
     def new_class_attendance_widget(self):
-        class_attenndance_widget = BaseFlowGridWidget(4)
-        class_attenndance_widget.setVerticalSpacing(4)
-        class_attenndance_widget.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
-        class_attenndance_widget.setFixedHeight(300)
+        widget = BaseWidget()
+        
+        class_attendance_widget = BaseFlowGridWidget(4)
+        class_attendance_widget.setVerticalSpacing(4)
+        class_attendance_widget.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        class_attendance_widget.setFixedHeight(300)
+        
+        go_left_label = ArrowWidget(90)
+        go_left_label.setContentsMargins(10, 10, 10, 10)
+        go_left_label.setProperty("class", "SpecialBG1Hover BorderRadiused")
+        go_left_label.mouseclicked.connect(lambda: filter_period_edit.set(filter_period_edit.period - DAY))
+        
+        go_right_label = ArrowWidget(270)
+        go_right_label.setContentsMargins(10, 10, 10, 10)
+        go_right_label.setProperty("class", "SpecialBG1Hover BorderRadiused")
+        go_right_label.mouseclicked.connect(lambda: filter_period_edit.set(filter_period_edit.period + DAY))
+        
+        filter_period_edit = GeneralPeriodEditor(self.i_parent._window)
+        filter_period_edit.setProperty("class", "BorderRadiused BG2")
+        filter_period_edit.periodChanged.connect(self._make_filter_class_attendance_func(class_attendance_widget))
+        
+        filter_widget = BaseWidget(QHBoxLayout)
+        filter_widget.setProperty("class", "NoBG")
+        filter_widget.setContentsMargins(0, 0, 0, 0)
+        filter_widget.setSpacing(15)
+        
+        filter_widget.addWidget(go_left_label, alignment=Qt.AlignmentFlag.AlignCenter)
+        filter_widget.addWidget(filter_period_edit, alignment=Qt.AlignmentFlag.AlignCenter)
+        filter_widget.addWidget(go_right_label, alignment=Qt.AlignmentFlag.AlignCenter)
+        
+        filter_widget_wrapper = BaseWidget()
+        filter_widget_wrapper.setProperty("class", "BorderRadiused BG3")
+        
+        enabled_filter_func = self._filter_enable_toogled(filter_widget, filter_period_edit, class_attendance_widget)
+        enabled_checkbox = QCheckBox("Enabled")
+        enabled_checkbox.clicked.connect(enabled_filter_func)
+        
+        filter_widget_wrapper.addWidget(filter_widget)
+        filter_widget_wrapper.addWidget(enabled_checkbox, alignment=Qt.AlignmentFlag.AlignLeft)
         
         for entry, cls, period_index in self.entry.class_attendance:
-            class_attenndance_widget.addWidget(self._get_class_attendance_entry_widget(entry, cls, period_index), alignment=Qt.AlignmentFlag.AlignCenter)
+            class_attendance_widget.addWidget(_Teacher_ClassAttendanceWidget(entry, cls, period_index), alignment=Qt.AlignmentFlag.AlignCenter)
         
-        return class_attenndance_widget
+        enabled_filter_func(False)
+        
+        widget.addWidget(filter_widget_wrapper, alignment=Qt.AlignmentFlag.AlignRight)
+        widget.addWidget(class_attendance_widget)
+        
+        return widget
     
     def new_stats_widgets(self):
         stats_widget = BaseScrollWidget(QHBoxLayout)
