@@ -67,7 +67,7 @@ class _Prefect_PostEditor(BaseSettingDialog):
         
         self.post_entries: dict[ID, EditableCancelableEntry] = {}
         
-        self.main_widget = BaseFlowGridWidget(4)
+        self.main_widget: KeyedListFlowWidget[ID, EditableCancelableEntry] = KeyedListFlowWidget(4)
         self.main_widget.setVerticalSpacing(4)
         self.main_widget.setContentsMargins(0, 0, 0, 0)
         self.main_widget.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
@@ -123,24 +123,23 @@ class _Prefect_PostEditor(BaseSettingDialog):
         def remove():
             SCHOOL.posts.pop(id)
             self.post_entries.pop(id)
-            
-            self.main_widget.removeWidget(entry)
-            entry.deleteLater()
+            self.main_widget.popWidget(id)
             
             for prefect in SCHOOL.prefects.values():
                 if id == prefect.post_id:
                     prefect.post_id = None
             
-            curr_index = self.post_cb.currentIndex()
-            
-            for i in range(self.post_cb.count()):
-                if self.post_cb.itemData(i) == id:
-                    self.post_cb.removeItem(i)
-                    
-                    if i == curr_index:
-                        self.post_cb.setCurrentIndex(self.post_cb.count() - 1)
-                    
-                    break
+            if self.post_cb:
+                curr_index = self.post_cb.currentIndex()
+                
+                for i in range(self.post_cb.count()):
+                    if self.post_cb.itemData(i) == id:
+                        self.post_cb.removeItem(i)
+                        
+                        if i == curr_index:
+                            self.post_cb.setCurrentIndex(self.post_cb.count() - 1)
+                        
+                        break
             
             if not self.__init:
                 self.i_parent.window().saved_state_changed.emit(True)
@@ -167,7 +166,7 @@ class _Prefect_PostEditor(BaseSettingDialog):
         post_entry.finished_editing_signal.connect(update_option)
         post_entry.deleted.connect(remove_option)
         
-        self.main_widget.addWidget(post_entry)
+        self.main_widget.addWidget(p_id, post_entry, alignment=Qt.AlignmentFlag.AlignCenter)
         self.post_entries[p_id] = post_entry
         
         if post_id is None:
@@ -1630,8 +1629,33 @@ class PrefectsSettingEntry(StaffSettingEntry[Prefect]):
         self.sub_class_list = KeyedListWidget() ; self.sub_class_list.setProperty("class", "NoBackground")
         self.subjects_info_list = KeyedListWidget() ; self.subjects_info_list.setProperty("class", "NoBackground")
         
-        self.class_info_label = QLabel()
-        self.post_info_label = QLabel()
+        def f5(settings_screen: SettingsScreen):
+            assert self.entry.cls
+            
+            lvl_cls_maker: ClassLevel_ClassMaker = settings_screen.custom_settings_widgets["Create and edit the classes in this level"]
+            
+            settings_screen.scroll_widget.getScrollWidget().ensureWidgetVisible(lvl_cls_maker)
+            
+            editable_option_widget = lvl_cls_maker.main_area.get(self.entry.cls.id)
+            
+            lvl_cls_maker.main_area.scroll_to(lvl_cls_maker.main_area.getWidgetRow(editable_option_widget), 100)
+            editable_option_widget.start_editing()
+        
+        self.class_info_label = CustomLabel()
+        self.class_info_label.setProperty("class", "Link")
+        self.class_info_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.class_info_label.clicked.connect(lambda: self.goto_parent_settings("class levels", self.entry.cls.level.id, f5) if self.entry.cls else None)
+        
+        def pf2():
+            post_entry = post_editor.main_widget.get(self.entry.post_id)
+            
+            post_editor.main_widget.scroll_to(post_editor.main_widget.getWidgetRow(post_entry), 100)
+            post_entry.start_editing()
+        
+        self.post_info_label = CustomLabel()
+        self.post_info_label.setProperty("class", "Link")
+        self.post_info_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.post_info_label.clicked.connect(lambda: singleShotDaisyChain(lambda: post_editor.exec(), pf2) if self.entry.post_id else None)
         
         self.duties_info: KeyedListWidget[str, LabeledField[KeyedListWidget[int, QLabel]]] = KeyedListWidget()
         

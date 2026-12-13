@@ -970,7 +970,7 @@ class TimetableSettings(BaseWidget):
             lvl_dp.beDisabled(state, False)
             
             lvl_dp.toogle_icon.setDisabled(state)
-            lvl_dp.title_label.setDisabled(state)
+            lvl_dp.title_widget.setDisabled(state)
         
         match overlay_type:
             case 0:
@@ -2417,7 +2417,7 @@ class SchoolTimetableEditor(BaseWidget):
 
         self.ttbl_day_trackers[level_id] = {}
 
-        self.label_data[level_id] = level_widget.title_label
+        self.label_data[level_id] = level_widget.title_widget
 
         self.classes_widget[level_id] = (
             level_widget,

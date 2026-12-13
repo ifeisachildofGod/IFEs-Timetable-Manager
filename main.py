@@ -176,7 +176,6 @@ class Window(QMainWindow):
         # Create sidebar
         main_sidebar_widget = BaseWidget(QHBoxLayout)
         main_sidebar_widget.setProperty("class", "Sidebar")
-        main_sidebar_widget.key_pressed.connect(lambda: print("ife"))
         
         sub_sidebar_widget = BaseWidget()
         sub_sidebar_widget.setFixedWidth(200)
@@ -208,7 +207,7 @@ class Window(QMainWindow):
         
         # Add widgets to stack
         self.is_option_sidebar_focused = True
-        self.option_buttons: list[Optional[tuple[QPushButton, tuple[BaseSettingWidget | SchoolTimetableEditor | AttendanceManager, Callable]]]] = [
+        self.option_buttons: list[tuple[QPushButton, tuple[BaseSettingWidget | SchoolTimetableEditor | AttendanceManager, Callable]]] = [
             (subjects_btn, (self.subjects_widget, reset)),
             (staff_btn, (self.staff_widget, reset)),
             (class_levels_btn, (self.classes_widget, reset)),

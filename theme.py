@@ -375,12 +375,13 @@ STYLESHEET = '''
         background: none;
     }}
     QLabel.Link {{
-        color: {fg1};
+        color: {fg3};
         font-weight: bold;
         text-decoration: underline;
     }}
     QLabel.Link:hover {{
         color: {hover__fg1};
+        text-decoration: underline;
     }}
     QLabel.Link2 {{
         color: {text};
@@ -389,7 +390,7 @@ STYLESHEET = '''
         
     }}
     QLabel.Link2:hover {{
-        color: {fg1};
+        color: {fg3};
         font-weight: bold;
         text-decoration-color: {fg1};
     }}
@@ -665,7 +666,7 @@ STYLESHEET = '''
         border-radius: 8px;
     }}
     
-    QWidget.DropdownCheckboxes {{
+    QWidget.WidgetDropdown {{
         background-color: {bg4};
         margin: 0px 8px 4px 8px;
         padding: 4px;
@@ -676,23 +677,23 @@ STYLESHEET = '''
         margin: 2px 4px;
         background-color: {bg4};
     }}
-    QWidget.DPC_Header QLabel {{
+    QWidget.DPC_Header * QLabel {{
         font-size: 20px;
         background-color: {bg4};
     }}
-    QWidget.DPC_Header QLabel.Arrow {{
+    QWidget.DPC_Header * QLabel.Arrow {{
         font-size: 16px;
     }}
-    QWidget.DPC_Header QLabel.Arrow:hover {{
+    QWidget.DPC_Header * QLabel.Arrow:hover {{
         color: {hover__fg2};
     }}
-    QWidget.DPC_Header QLabel.Arrow:disabled {{
+    QWidget.DPC_Header * QLabel.Arrow:disabled {{
         color: {disabled__fg2};
     }}
     QWidget.DPC_Header * QCheckbox {{
         background-color: {bg4};
     }}
-    QWidget.DPC_Body QLabel {{
+    QWidget.DPC_Body * QLabel {{
         font-size: 15px;
     }}
     
@@ -974,6 +975,11 @@ STYLESHEET = '''
     
     .NoBackground {{
         background: none;
+    }}
+    
+    QLabel.DefaultText {{
+        color: {text};
+        text-decoration: none;
     }}
     
     

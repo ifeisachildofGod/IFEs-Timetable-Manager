@@ -7,11 +7,27 @@ from .user_interface import *
 
 from AttendanceApp import AttendanceManager
 
+_T = TypeVar("_T")
+_K = TypeVar("_K")
+
 
 class _Widget_DP_Option(BaseWidget):
-    def __init__(self, cls: Class, action: Callable):
+    def __init__(self, cls: Class, action: Callable, entry_parent: "BaseSettingEntry"):
         super().__init__(QHBoxLayout)
-        self.title_label = QLabel(cls.name)
+        def f5(settings_screen: SettingsScreen):
+            lvl_cls_maker: ClassLevel_ClassMaker = settings_screen.custom_settings_widgets["Create and edit the classes in this level"]
+            
+            settings_screen.scroll_widget.getScrollWidget().ensureWidgetVisible(lvl_cls_maker)
+            
+            editable_option_widget = lvl_cls_maker.main_area.get(cls.id)
+            
+            lvl_cls_maker.main_area.scroll_to(lvl_cls_maker.main_area.getWidgetRow(editable_option_widget), 100)
+            editable_option_widget.start_editing()
+        
+        self.title_label = CustomLabel(cls.name)
+        self.title_label.setProperty("class", "Link DefaultText")
+        self.title_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.title_label.clicked.connect(lambda: entry_parent.goto_parent_settings("class levels", cls.level.id, f5))
         
         self.checkbox = QCheckBox()
         self.checkbox.clicked.connect(action)
@@ -21,8 +37,122 @@ class _Widget_DP_Option(BaseWidget):
         self.addStretch()
         self.addWidget(self.checkbox)
 
+class _SVG_Link(SvgWidget):
+    clicked = pySignal()
+    right_clicked = pySignal()
+    
+    def __init__(self, path: str, color: str, hover_color: str):
+        super().__init__(path)
+        
+        self.color = color
+        self.hover_color = hover_color
+        
+        self.set_all_colors(self.color)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+    
+    def mousePressEvent(self, a0):
+        super().mousePressEvent(a0)
+        
+        if a0.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        elif a0.button() == Qt.MouseButton.RightButton:
+            self.right_clicked.emit()
+    
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        
+        self.set_all_colors(self.hover_color)
+    
+    def leaveEvent(self, a0):
+        super().leaveEvent(a0)
+        
+        self.set_all_colors(self.color)
 
-class Subject_SelectionList(BaseSelectionList[Teacher]):
+class _SubjectOccuranceEdit(BaseWidget):
+    def __init__(self, entry: ClassLevel, subject: Subject, entry_parent: BaseSettingEntry[ClassLevel]):
+        super().__init__(QHBoxLayout)
+        
+        self.entry = entry
+        
+        self.setProperty("class", "SubjectClassViewEntry")
+        
+        self.subject_label = CustomLabel(QFontMetrics(self.font()).elidedText(subject.name.full(), Qt.TextElideMode.ElideRight, 100))
+        self.subject_label.setProperty("class", "Link SubjectClassViewEntryName DefaultText")
+        self.subject_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.subject_label.setFont(self.font())
+        self.subject_label.setToolTip(subject.name.full())
+        self.subject_label.clicked.connect(lambda: entry_parent.goto_parent("subjects", subject.id))
+        self.subject_label.right_clicked.connect(lambda: entry_parent.goto_parent_settings("subjects", subject.id))
+        
+        sub_widget = BaseWidget()
+        sub_widget.setProperty("class", "SubjectClassViewEntryEdits")
+        
+        self.addWidget(self.subject_label, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.addWidget(sub_widget, alignment=Qt.AlignmentFlag.AlignRight)
+        
+        self.per_day_edit = NumberLineEdit(self.entry.subjects_occurence[subject.id].day_max, 1, self.entry.subjects_occurence[subject.id].week_max)
+        # self.per_day_edit.edit.setFixedWidth(50)
+        self.per_day_edit.setPlaceholderText("Per day")
+        
+        self.per_week_edit = NumberLineEdit(self.entry.subjects_occurence[subject.id].week_max, 1, self.entry.subjects_occurence[subject.id].week_max + 1)
+        # self.per_week_edit.edit.setFixedWidth(54)
+        self.per_week_edit.setPlaceholderText("Per week")
+        
+        per_day_widget = BaseWidget(QHBoxLayout)
+        per_day_widget.setProperty("class", "Edit")
+        per_day_widget.setStyleSheet("QWidget.Edit{background: none} QLabel{background: none}")
+        
+        per_day_widget.addWidget(QLabel("<b>Per day</b>"))
+        per_day_widget.addWidget(self.per_day_edit)
+        
+        per_week_widget = BaseWidget(QHBoxLayout)
+        per_week_widget.setProperty("class", "Edit")
+        per_week_widget.setStyleSheet("QWidget.Edit{background: none} QLabel{background: none}")
+        
+        per_week_widget.addWidget(QLabel("<b>Per week</b>"))
+        per_week_widget.addWidget(self.per_week_edit)
+        
+        sub_widget.addWidget(per_day_widget)
+        sub_widget.addWidget(per_week_widget)
+
+
+
+class SettingOptionSelectionList[_T](BaseSelectionList[_T]):
+    goto_name: str = NotImplemented
+    
+    def insertWidget(self, index, widget, stretch=None, alignment=None):
+        w = BaseWidget()
+        w.setProperty("class", "NoBackground")
+        
+        parent_link = _SVG_Link("src/images/svg/square-arrow-up-right-exit.svg", THEME_MANAGER.pallete_get("text"), THEME_MANAGER.pallete_get("fg3"))
+        parent_link.clicked.connect(lambda: self._parent.goto_parent(self.goto_name, widget.id))
+        parent_link.right_clicked.connect(lambda: self._parent.goto_parent_settings(self.goto_name, widget.id))
+        
+        w.addWidget(parent_link)
+        
+        widget.addWidget(w)
+        
+        return super().insertWidget(index, widget, stretch, alignment)
+
+class SettingOptionDropdownCheckBoxes[_K, _T](KeyedListScrollWidget[ID, WidgetDropdown[KeyedListWidget[_K, _T]]]):
+    def get_dp_title(self, text: str, parent_name: str, id: ID):
+        parent_link = _SVG_Link("src/images/svg/square-arrow-up-right-exit.svg", THEME_MANAGER.pallete_get("fg3"), THEME_MANAGER.pallete_get("fg1"))
+        parent_link.clicked.connect(lambda: self._parent.goto_parent(parent_name, id))
+        parent_link.right_clicked.connect(lambda: self._parent.goto_parent_settings(parent_name, id))
+        
+        widget = BaseWidget(QHBoxLayout)
+        widget.setProperty("class", "NoBackground")
+        
+        widget.addWidget(QLabel(text))
+        widget.addWidget(parent_link)
+        
+        return widget
+
+
+
+class Subject_SelectionList(SettingOptionSelectionList[Teacher]):
+    goto_name = "staff"
+    
     def __init__(self, parent: BaseSettingEntry[Subject], id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
         self.__init = True
         
@@ -118,7 +248,7 @@ class Subject_SelectionList(BaseSelectionList[Teacher]):
                 }
             )
 
-class Subject_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedListWidget[CLASS_ID, _Widget_DP_Option]]]):
+class Subject_DropdownCheckBoxes(SettingOptionDropdownCheckBoxes[CLASS_ID, _Widget_DP_Option]):
     def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
         super().__init__()
         
@@ -167,7 +297,7 @@ class Subject_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedL
             self.class_check_box_tracker["min_rem"][lvl_id] = min_rem
             widget, to_be_clicked = self.make_level_dp_widget(lvl_id, cls_lvl)
             
-            main_widget = self.class_check_box_tracker["widget_dp"][lvl_id] = WidgetDropdown(cls_lvl.name.full(), widget)
+            main_widget = self.class_check_box_tracker["widget_dp"][lvl_id] = WidgetDropdown(self.get_dp_title(cls_lvl.name.full(), "class levels", cls_lvl.id), widget)
             main_widget.header.addWidget(check_box)
             main_widget.setOpen(False)
             main_widget.setDisabled(self.id not in cls_lvl.subjects_occurence and min_rem <= 0)
@@ -189,7 +319,7 @@ class Subject_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedL
         clicked_cbs: list[QCheckBox] = []
         
         for cls_id, cls in cls_lvl.classes.items():
-            dp_widget_option = _Widget_DP_Option(cls, self.make_sub_checkbox_func(lvl_id, cls_id))
+            dp_widget_option = _Widget_DP_Option(cls, self.make_sub_checkbox_func(lvl_id, cls_id), self._parent)
             
             self.class_check_box_tracker["sub_cbs"][lvl_id][cls_id] = dp_widget_option.checkbox
             
@@ -264,7 +394,9 @@ class Subject_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedL
                 }
             )
 
-class CombinedSubject_SelectionList(BaseSelectionList[Subject]):
+class CombinedSubject_SelectionList(SettingOptionSelectionList[Subject]):
+    goto_name = "subjects"
+    
     def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
         self.__init = True
         
@@ -326,7 +458,7 @@ class CombinedSubject_SelectionList(BaseSelectionList[Subject]):
                 }
             )
 
-class CombinedSubject_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedListWidget[ID, WidgetDropdown[KeyedListWidget[CLASS_ID, _Widget_DP_Option]]]]]):
+class CombinedSubject_DropdownCheckBoxes(SettingOptionDropdownCheckBoxes[ID, WidgetDropdown[KeyedListWidget[CLASS_ID, _Widget_DP_Option]]]):
     def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
         super().__init__()
         
@@ -370,7 +502,7 @@ class CombinedSubject_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdow
         self.subject_check_box_tracker[subject.id] = {}
         self.class_check_box_tracker[subject.id] = {"widget_dp": {}, "main_cb": {}, "sub_cbs": {}, "cls_cb_widget": {}, "max_random": {}}
         
-        self.subject_check_box_tracker[subject.id]["widget_dp"] = WidgetDropdown(subject.name.full(), self.make_subject_widget(subject))
+        self.subject_check_box_tracker[subject.id]["widget_dp"] = WidgetDropdown(self.get_dp_title(subject.name.full(), "subjects", subject.id), self.make_subject_widget(subject))
         
         self.insertWidget(subject.id, len(self.getChildren(WidgetDropdown)), self.subject_check_box_tracker[subject.id]["widget_dp"], alignment=Qt.AlignmentFlag.AlignTop)
         
@@ -402,7 +534,7 @@ class CombinedSubject_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdow
             self.class_check_box_tracker[subject.id]["cls_cb_widget"][cls.level.id] = {}
             self.class_check_box_tracker[subject.id]["main_cb"][cls.level.id] = select_all_check_box
             widget, to_be_clicked = self.make_level_dp_widget(subject, cls.level)
-            self.class_check_box_tracker[subject.id]["widget_dp"] = main_widget = WidgetDropdown(cls.level.name.full(), widget)
+            self.class_check_box_tracker[subject.id]["widget_dp"] = main_widget = WidgetDropdown(self.get_dp_title(cls.level.name.full(), "class levels", cls.level.id), widget)
             
             all_clicked.extend(to_be_clicked)
             
@@ -437,25 +569,15 @@ class CombinedSubject_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdow
                 ):
                 continue
             
-            option_widget = BaseWidget(QHBoxLayout)
+            dp_widget_option = _Widget_DP_Option(cls, self.make_sub_checkbox_func(subject, lvl.id, cls_id), self._parent)
             
-            dp_title = QLabel(cls.name)
-            dp_checkbox = QCheckBox()
-            
-            self.class_check_box_tracker[subject.id]["sub_cbs"][lvl.id][cls_id] = dp_checkbox
-            self.class_check_box_tracker[subject.id]["cls_cb_widget"][lvl.id][cls_id] = option_widget
-            
-            dp_checkbox.clicked.connect(self.make_sub_checkbox_func(subject, lvl.id, cls_id))
+            self.class_check_box_tracker[subject.id]["sub_cbs"][lvl.id][cls_id] = dp_widget_option.checkbox
+            self.class_check_box_tracker[subject.id]["cls_cb_widget"][lvl.id][cls_id] = dp_widget_option
             
             if cls_id in self.entry.classes[subject.id]:
-                clicked_cbs.append(dp_checkbox)
+                clicked_cbs.append(dp_widget_option.checkbox)
             
-            option_widget.addSpacing(50)
-            option_widget.addWidget(dp_title)
-            option_widget.addStretch()
-            option_widget.addWidget(dp_checkbox)
-            
-            dp_widget.addWidget(cls.id, option_widget)
+            dp_widget.addWidget(cls.id, dp_widget_option)
         
         dp_widget.setVisible(False)
         
@@ -523,7 +645,9 @@ class CombinedSubject_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdow
                 }
             )
 
-class Teacher_SelectionList(BaseSelectionList[Subject]):
+class Teacher_SelectionList(SettingOptionSelectionList[Subject]):
+    goto_name = "subjects"
+    
     def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
         self.__init = True
         
@@ -598,7 +722,7 @@ class Teacher_SelectionList(BaseSelectionList[Subject]):
                 }
             )
 
-class Teacher_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedListWidget[ID, WidgetDropdown[KeyedListWidget[CLASS_ID, _Widget_DP_Option]]]]]):
+class Teacher_DropdownCheckBoxes(SettingOptionDropdownCheckBoxes[ID, WidgetDropdown[KeyedListWidget[CLASS_ID, _Widget_DP_Option]]]):
     def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
         super().__init__()
         
@@ -639,11 +763,12 @@ class Teacher_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedL
             self.subject_check_box_tracker[subject.id] = {}
             self.class_check_box_tracker[subject.id] = {"widget_dp": {}, "main_cb": {}, "sub_cbs": {}, "cls_cb_widget": {}, "max_random": {}}
             
-            self.subject_check_box_tracker[subject.id]["widget_dp"] = main_widget = WidgetDropdown(subject.name.full(), self.make_subject_widget(subject))
+            self.subject_check_box_tracker[subject.id]["widget_dp"] = main_widget = WidgetDropdown(self.get_dp_title(subject.name.full(), "subjects", subject.id), self.make_subject_widget(subject))
             
-            metrics = QFontMetrics(main_widget.title_label.font())
-            main_widget.title_label.setText(metrics.elidedText(main_widget.title_label.text(), Qt.TextElideMode.ElideRight, 200))
-            main_widget.title_label.setToolTip(main_widget.title_label.text())
+            t_label: QLabel = main_widget.title_widget.getChildren()[0]
+            
+            t_label.setText(QFontMetrics(t_label.font()).elidedText(t_label.text(), Qt.TextElideMode.ElideRight, 200))
+            t_label.setToolTip(t_label.text())
             
             self.insertWidget(subject.id, len(self.getChildren(WidgetDropdown)), main_widget, alignment=Qt.AlignmentFlag.AlignTop)
             
@@ -654,11 +779,12 @@ class Teacher_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedL
         
         ccbt = self.class_check_box_tracker[combined_subject.id] = {}
         self.subject_check_box_tracker[combined_subject.id]["content"] = scbt = {}
-        self.subject_check_box_tracker[combined_subject.id]["widget_dp"] = combined_subject_widget = WidgetDropdown(combined_subject.name.full(), self.c_make_subject_widget(combined_subject, scbt, ccbt))
+        self.subject_check_box_tracker[combined_subject.id]["widget_dp"] = combined_subject_widget = WidgetDropdown(self.get_dp_title(combined_subject.name.full(), "subjects", combined_subject.id), self.c_make_subject_widget(combined_subject, scbt, ccbt))
         
-        metrics = QFontMetrics(combined_subject_widget.title_label.font())
-        combined_subject_widget.title_label.setText(metrics.elidedText(combined_subject_widget.title_label.text(), Qt.TextElideMode.ElideRight, 200))
-        combined_subject_widget.title_label.setToolTip(combined_subject_widget.title_label.text())
+        t_label: QLabel = combined_subject_widget.title_widget.getChildren()[0]
+        
+        t_label.setText(QFontMetrics(t_label.font()).elidedText(t_label.text(), Qt.TextElideMode.ElideRight, 200))
+        t_label.setToolTip(t_label.text())
     
         self.insertWidget(combined_subject.id, len(self.getChildren(WidgetDropdown)), combined_subject_widget, alignment=Qt.AlignmentFlag.AlignTop)
     
@@ -676,7 +802,7 @@ class Teacher_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedL
             scbt[subject.id] = {}
             ccbt[subject.id] = {"main_cb": {}, "widget_dp": {}, "sub_cbs": {}, "cls_cb_widget": {}, "max_random": {}}
             
-            scbt[subject.id]["widget_dp"] = WidgetDropdown(subject.name.full(), self.make_subject_widget(subject, scbt, ccbt, self.c_make_level_dp_widget, combined_subject))
+            scbt[subject.id]["widget_dp"] = WidgetDropdown(self.get_dp_title(subject.name.full(), "subjects", subject.id), self.make_subject_widget(subject, scbt, ccbt, self.c_make_level_dp_widget, combined_subject))
             
             if isinstance(parent, BaseWidget):
                 widget = parent
@@ -738,11 +864,13 @@ class Teacher_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedL
                 ccbt[subject.id]["main_cb"][cls_level.id] = select_all_check_box
                 widget, to_be_clicked = m_lvl_dp_w(subject, cls_level, ccbt, combined_subject)
                 
-                ccbt[subject.id]["widget_dp"][cls_level.id] = main_widget = WidgetDropdown(cls_level.name.full(), widget)
+                ccbt[subject.id]["widget_dp"][cls_level.id] = main_widget = WidgetDropdown(self.get_dp_title(cls_level.name.full(), "class levels", cls_level.id), widget)
                 
-                metrics = QFontMetrics(main_widget.title_label.font())
-                main_widget.title_label.setText(metrics.elidedText(main_widget.title_label.text(), Qt.TextElideMode.ElideRight, 200))
-                main_widget.title_label.setToolTip(main_widget.title_label.text())
+                t_label = main_widget.title_widget.getChildren()[0]
+                
+                metrics = QFontMetrics(t_label.font())
+                t_label.setText(metrics.elidedText(t_label.text(), Qt.TextElideMode.ElideRight, 200))
+                t_label.setToolTip(t_label.text())
                 
                 main_widget.header.addWidget(max_random_text_input)
                 # main_widget.header.addWidget(is_random_check_box)
@@ -777,36 +905,30 @@ class Teacher_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedL
             optionState = u_subject.teacher is not None and u_subject.teacher.id == self.entry.id
             is_disabled = u_subject.teacher is not None and u_subject.teacher.id != self.entry.id
             
-            option_widget = BaseWidget(QHBoxLayout)
+            dp_widget_option = _Widget_DP_Option(cls, self.make_sub_checkbox_func(subject, lvl.id, cls_id), self._parent)
             
-            dp_title = QLabel(cls.name)
-            dp_title.setDisabled(is_disabled)
+            if is_disabled:
+                dp_widget_option.title_label.setStyleSheet(f"color: {THEME_MANAGER.pallete_get("disabled")}")
             
-            dp_checkbox = QCheckBox()
-            dp_checkbox.setDisabled(is_disabled)
+            dp_widget_option.checkbox.setDisabled(is_disabled)
             
-            self.class_check_box_tracker[subject.id]["sub_cbs"][lvl.id][cls_id] = dp_checkbox
-            self.class_check_box_tracker[subject.id]["cls_cb_widget"][lvl.id][cls_id] = option_widget
-            
-            dp_checkbox.clicked.connect(self.make_sub_checkbox_func(subject, lvl.id, cls_id))
+            self.class_check_box_tracker[subject.id]["sub_cbs"][lvl.id][cls_id] = dp_widget_option.checkbox
+            self.class_check_box_tracker[subject.id]["cls_cb_widget"][lvl.id][cls_id] = dp_widget_option
             
             if not is_disabled and optionState and SCHOOL.settings.TEACHER_rsma_mapping[lvl.id] is None:
-                clicked_cbs.append(dp_checkbox)
+                clicked_cbs.append(dp_widget_option.checkbox)
             
-            option_widget.addSpacing(50)
-            option_widget.addWidget(dp_title)
-            option_widget.addStretch()
             if is_disabled:
+                dp_widget_option.checkbox.setVisible(False)
+                
                 link_label = CustomLabel(u_subject.teacher.name.full())
-                link_label.clicked.connect(self.make_link_func(u_subject.teacher.id, u_subject.id, cls.id))
                 link_label.setProperty("class", "Link")
                 link_label.setCursor(Qt.CursorShape.PointingHandCursor)
+                link_label.clicked.connect(self.make_link_func(u_subject.teacher.id, u_subject.id, cls.id))
                 
-                option_widget.addWidget(link_label)
-            else:
-                option_widget.addWidget(dp_checkbox)
+                dp_widget_option.addWidget(link_label)
             
-            dp_widget.addWidget(cls.id, option_widget)
+            dp_widget.addWidget(cls.id, dp_widget_option)
         
         dp_widget.setVisible(False)
         
@@ -942,36 +1064,30 @@ class Teacher_DropdownCheckBoxes(KeyedListScrollWidget[ID, WidgetDropdown[KeyedL
             optionState = u_subject.teacher is not None and u_subject.teacher.id == self.entry.id
             is_disabled = u_subject.teacher is not None and u_subject.teacher.id != self.entry.id
             
-            option_widget = BaseWidget(QHBoxLayout)
+            dp_widget_option = _Widget_DP_Option(cls, self.make_sub_checkbox_func(subject, lvl.id, cls_id, ccbt, self.c_sub_checkbox_func, combined_subject.id, ccbt), self._parent)
             
-            dp_title = QLabel(cls.name)
-            dp_title.setDisabled(is_disabled)
+            if is_disabled:
+                dp_widget_option.title_label.setStyleSheet(f"color: {THEME_MANAGER.pallete_get("disabled")}")
             
-            dp_checkbox = QCheckBox()
-            dp_checkbox.setDisabled(is_disabled)
+            dp_widget_option.checkbox.setDisabled(is_disabled)
             
-            ccbt[subject.id]["sub_cbs"][lvl.id][cls_id] = dp_checkbox
-            ccbt[subject.id]["cls_cb_widget"][lvl.id][cls_id] = option_widget
-            
-            dp_checkbox.clicked.connect(self.make_sub_checkbox_func(subject, lvl.id, cls_id, ccbt, self.c_sub_checkbox_func, combined_subject.id, ccbt))
+            self.class_check_box_tracker[subject.id]["sub_cbs"][lvl.id][cls_id] = dp_widget_option.checkbox
+            self.class_check_box_tracker[subject.id]["cls_cb_widget"][lvl.id][cls_id] = dp_widget_option
             
             if not is_disabled and optionState:
-                clicked_cbs.append(dp_checkbox)
+                clicked_cbs.append(dp_widget_option.checkbox)
             
-            option_widget.addSpacing(50)
-            option_widget.addWidget(dp_title)
-            option_widget.addStretch()
             if is_disabled:
+                dp_widget_option.checkbox.setVisible(False)
+                
                 link_label = CustomLabel(u_subject.teacher.name.full())
-                link_label.clicked.connect(self.make_link_func(u_subject.teacher.id, subject.id, cls.id))
                 link_label.setProperty("class", "Link")
                 link_label.setCursor(Qt.CursorShape.PointingHandCursor)
+                link_label.clicked.connect(self.make_link_func(u_subject.teacher.id, u_subject.id, cls.id))
                 
-                option_widget.addWidget(link_label)
-            else:
-                option_widget.addWidget(dp_checkbox)
+                dp_widget_option.addWidget(link_label)
             
-            dp_widget.addWidget(cls.id, option_widget)
+            dp_widget.addWidget(cls.id, dp_widget_option)
         
         dp_widget.setVisible(False)
         
@@ -1188,7 +1304,7 @@ class Prefect_DutyAssigner(KeyedListScrollWidget[str, LabeledField[KeyedListFlow
             
             entry = self._duty_entry(main_widget, day)
             
-            main_widget.addWidget(len(self.entry.duties[day]) - 1, entry)
+            main_widget.addWidget(len(self.entry.duties[day]) - 1, entry, alignment=Qt.AlignmentFlag.AlignCenter)
             main_widget.scroll_to(main_widget.widgets[-1], 100)
             entry.start_editing()
             
@@ -1204,7 +1320,6 @@ class Prefect_DutyAssigner(KeyedListScrollWidget[str, LabeledField[KeyedListFlow
                 )
         
         return func
-
 
 class ClassLevel_OccuranceEditor(BaseWidget):
     """
@@ -1511,7 +1626,8 @@ class ClassLevel_OccuranceEditor(BaseWidget):
 
         selection_widget = _SubjectOccuranceEdit(
             self.entry,
-            subject
+            subject,
+            self._parent
         )
 
         self.focuses_ids[subject_id] = self._get_focus_subjects(
@@ -1952,52 +2068,6 @@ class ClassLevel_ClassMaker(BaseScrollWidget):
         
         update_option()
 
-
-class _SubjectOccuranceEdit(BaseWidget):
-    def __init__(self, entry: ClassLevel, subject: Subject):
-        super().__init__(QHBoxLayout)
-        
-        self.entry = entry
-        
-        self.setProperty("class", "SubjectClassViewEntry")
-        
-        metrics = QFontMetrics(self.font())
-        self.subject_label = QLabel(metrics.elidedText(subject.name.full(), Qt.TextElideMode.ElideRight, 100))
-        self.subject_label.setFont(self.font())
-        self.subject_label.setToolTip(subject.name.full())
-        self.subject_label.setProperty("class", "SubjectClassViewEntryName")
-        
-        sub_widget = BaseWidget()
-        sub_widget.setProperty("class", "SubjectClassViewEntryEdits")
-        
-        self.addWidget(self.subject_label, alignment=Qt.AlignmentFlag.AlignCenter)
-        self.addWidget(sub_widget, alignment=Qt.AlignmentFlag.AlignRight)
-        
-        self.per_day_edit = NumberLineEdit(self.entry.subjects_occurence[subject.id].day_max, 1, self.entry.subjects_occurence[subject.id].week_max)
-        # self.per_day_edit.edit.setFixedWidth(50)
-        self.per_day_edit.setPlaceholderText("Per day")
-        
-        self.per_week_edit = NumberLineEdit(self.entry.subjects_occurence[subject.id].week_max, 1, self.entry.subjects_occurence[subject.id].week_max + 1)
-        # self.per_week_edit.edit.setFixedWidth(54)
-        self.per_week_edit.setPlaceholderText("Per week")
-        
-        per_day_widget = BaseWidget(QHBoxLayout)
-        per_day_widget.setProperty("class", "Edit")
-        per_day_widget.setStyleSheet("QWidget.Edit{background: none} QLabel{background: none}")
-        
-        per_day_widget.addWidget(QLabel("<b>Per day</b>"))
-        per_day_widget.addWidget(self.per_day_edit)
-        
-        per_week_widget = BaseWidget(QHBoxLayout)
-        per_week_widget.setProperty("class", "Edit")
-        per_week_widget.setStyleSheet("QWidget.Edit{background: none} QLabel{background: none}")
-        
-        per_week_widget.addWidget(QLabel("<b>Per week</b>"))
-        per_week_widget.addWidget(self.per_week_edit)
-        
-        sub_widget.addWidget(per_day_widget)
-        sub_widget.addWidget(per_week_widget)
-    
 
 
 # Assignments

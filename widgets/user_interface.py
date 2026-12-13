@@ -362,7 +362,7 @@ class MainTitleBar(CustomTitleBar):
         self.center_widget.insertWidget(1, self.go_forward_button)
 
 class WidgetDropdown[_T](BaseWidget):
-    def __init__(self, title: str, widget: _T):
+    def __init__(self, title: str | BaseWidget, widget: _T):
         super().__init__()
         
         self.widget = widget
@@ -370,9 +370,7 @@ class WidgetDropdown[_T](BaseWidget):
         
         self.setSpacing(0)
         
-        self.setProperty("class", "Bordered")
-        self.setProperty("class", "BorderRadiused")
-        self.setProperty("class", "DropdownCheckboxes")
+        self.setProperty("class", "Bordered BorderRadiused WidgetDropdown")
         
         self.header = BaseWidget(QHBoxLayout)
         self.header.setProperty("class", "DPC_Header")
@@ -385,10 +383,10 @@ class WidgetDropdown[_T](BaseWidget):
         self.toogle_icon.setContentsMargins(0, 0, 10, 0)
         self.toogle_icon.mouseclicked.connect(self.toogle)
         
-        self.title_label = QLabel(title)
+        self.title_widget = QLabel(title) if title is None or isinstance(title, str) else title
         
         self.header.addWidget(self.toogle_icon)
-        self.header.addWidget(self.title_label)
+        self.header.addWidget(self.title_widget)
         self.header.addStretch()
         
         self.addWidget(self.header)

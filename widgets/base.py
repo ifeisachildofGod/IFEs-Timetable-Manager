@@ -30,15 +30,18 @@ def singleShotDaisyChain(*path_funcs: Callable, first_func_params: Optional[tupl
         sub_path_funcs = list(path_funcs)
         func = sub_path_funcs.pop(0)
         
-        if first_func_params is not None:
-            if isinstance(first_func_params, tuple):
-                p_f_o = first_func_params
+        if func:
+            if func.__code__.co_argcount == 0:
+                p_f_o = ()
             else:
-                p_f_o = (first_func_params, )
+                if isinstance(first_func_params, tuple):
+                    p_f_o = first_func_params
+                else:
+                    p_f_o = (first_func_params, )
+            
+            output = func(*p_f_o)
         else:
-            p_f_o = ()
-        
-        output = func(*p_f_o)
+            output = None
         
         if sub_path_funcs:
             singleShotDaisyChain(*sub_path_funcs, first_func_params=output)
@@ -47,6 +50,7 @@ def singleShotDaisyChain(*path_funcs: Callable, first_func_params: Optional[tupl
 
 class CustomLabel(QLabel):
     clicked = pySignal()
+    right_clicked = pySignal()
     
     def click(self):
         self.clicked.emit()
@@ -54,6 +58,8 @@ class CustomLabel(QLabel):
     def mousePressEvent(self, ev):
         if ev.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
+        elif ev.button() == Qt.MouseButton.RightButton:
+            self.right_clicked.emit()
         
         return super().mousePressEvent(ev)
 
@@ -1909,6 +1915,32 @@ class BaseSettingEntry[_T](BaseWidget):
         
         return func
     
+    def goto_parent(self, parent_name: str, id: ID, after1: Optional[Callable[[BaseSettingEntry], None]] = None, after2: Optional[Callable] = None):
+        def f1():
+            btn = next(b for b, _ in self.i_parent._window.option_buttons if b.text().lower() == parent_name)
+            btn.click()
+        
+        def f2():
+            self.settings_screen.go_back()
+        
+        def f3():
+            parent_i_parent: BaseSettingWidget = self.i_parent._window.option_name_mapping[parent_name]
+            entry_widget = parent_i_parent.widgets[id]
+            
+            parent_i_parent.scroll_widget.scroll_to(entry_widget, 100)
+            
+            return entry_widget
+        
+        if self.i_parent.name != parent_name:
+            singleShotDaisyChain(f1, f3, after1, after2)
+        elif self.settings_screen:
+            singleShotDaisyChain(f2, f3, after1, after2)
+        else:
+            singleShotDaisyChain(f3, after1, after2)
+    
+    def goto_parent_settings(self, parent_name: str, id: ID, after: Optional[Callable[[SettingsScreen], None]] = None):
+        self.goto_parent(parent_name, id, lambda e: e.open_settings(), after)
+    
     def make_link_func(self, index: int, *funcs: Callable):
         def link_func():
             settings = self.open_settings()
@@ -1925,6 +1957,7 @@ class BaseSettingEntry[_T](BaseWidget):
     
     def get_link(self, name: Optional[str] = None, action: Optional[Callable[[], None]] = None):
         link = CustomLabel(name) if name is not None else CustomLabel()
+        link.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
         link.setProperty("class", "Link")
         link.setCursor(Qt.CursorShape.PointingHandCursor)
         
@@ -2194,12 +2227,10 @@ class BaseSelectionList[_T](BaseScrollWidget):
         
         self.addStretch()
     
-    def addWidget(self, widget, stretch = None, alignment = None):
-        self.widgets[widget.id] = widget
-        
-        return super().addWidget(widget, stretch, alignment)
+    def addWidget(self, widget: SL_SelectedWidget | SL_UnSelectedWidget, stretch: Optional[int] = None, alignment: Optional[Qt.AlignmentFlag] = None):
+        self.insertWidget(len(self.widgets), widget, stretch, alignment)
     
-    def insertWidget(self, index, widget, stretch = None, alignment = None):
+    def insertWidget(self, index: int, widget: SL_SelectedWidget | SL_UnSelectedWidget, stretch: Optional[int] = None, alignment: Optional[Qt.AlignmentFlag] = None):
         self.widgets[widget.id] = widget
         
         return super().insertWidget(index, widget, stretch, alignment)
@@ -2226,7 +2257,7 @@ class BaseSelectionList[_T](BaseScrollWidget):
 
 
 class _BaseSelectObjectWidget(BaseWidget):
-    def __init__(self, parent: BaseSelectionList, id: ID, text: str, on_remove: Callable[[ID, int], None], on_opp_remove: Callable[[ID], None], window: QMainWindow, index: int = None):
+    def __init__(self, parent: BaseSelectionList, id: ID, text: str, on_remove: Callable[[ID, int], None], on_opp_remove: Callable[[ID, int], None], window: QMainWindow, index: int = None):
         super().__init__(QHBoxLayout)
         
         self.enableCursorPointing()
