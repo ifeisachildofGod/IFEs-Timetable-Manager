@@ -755,7 +755,7 @@ STYLESHEET = '''
         border-radius: 8px;
         background-color: {bg5};
     }}
-    QWidget.SubjectClassViewEntry QLabel.SubjectClassViewEntryName {{
+    QWidget.SubjectClassViewEntry * QLabel.SubjectClassViewEntryName {{
         font-size: 30px;
         font-weight: bold;
         background: none;

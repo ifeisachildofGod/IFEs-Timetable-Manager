@@ -79,18 +79,25 @@ class _SubjectOccuranceEdit(BaseWidget):
         
         self.setProperty("class", "SubjectClassViewEntry")
         
-        self.subject_label = CustomLabel(QFontMetrics(self.font()).elidedText(subject.name.full(), Qt.TextElideMode.ElideRight, 100))
-        self.subject_label.setProperty("class", "Link SubjectClassViewEntryName DefaultText")
-        self.subject_label.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.subject_label.setFont(self.font())
-        self.subject_label.setToolTip(subject.name.full())
-        self.subject_label.clicked.connect(lambda: entry_parent.goto_parent("subjects", subject.id))
-        self.subject_label.middle_clicked.connect(lambda: entry_parent.goto_parent_settings("subjects", subject.id))
+        w = BaseWidget(QHBoxLayout)
+        w.setProperty("class", "NoBackground")
+        
+        subject_label = QLabel(QFontMetrics(self.font()).elidedText(subject.name.full(), Qt.TextElideMode.ElideRight, 100))
+        subject_label.setProperty("class", "SubjectClassViewEntryName")
+        subject_label.setFont(self.font())
+        subject_label.setToolTip(subject.name.full())
+        
+        subject_link = _SVG_Link("src/images/svg/square-arrow-up-right-exit.svg", THEME_MANAGER.pallete_get("fg3"), THEME_MANAGER.pallete_get("fg1"))
+        subject_link.clicked.connect(lambda: entry_parent.goto_parent("subjects", subject.id))
+        subject_link.middle_clicked.connect(lambda: entry_parent.goto_parent_settings("subjects", subject.id))
+        
+        w.addWidget(subject_label)
+        w.addWidget(subject_link)
         
         sub_widget = BaseWidget()
         sub_widget.setProperty("class", "SubjectClassViewEntryEdits")
         
-        self.addWidget(self.subject_label, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.addWidget(w, alignment=Qt.AlignmentFlag.AlignCenter)
         self.addWidget(sub_widget, alignment=Qt.AlignmentFlag.AlignRight)
         
         self.per_day_edit = NumberLineEdit(self.entry.subjects_occurence[subject.id].day_max, 1, self.entry.subjects_occurence[subject.id].week_max)
