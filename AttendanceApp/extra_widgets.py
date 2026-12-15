@@ -131,7 +131,7 @@ class DropdownLabeledField(QWidget):
         return self._expanded
 
 class RotatableLabel(QLabel):
-    mouseclicked = pySignal()
+    clicked = pySignal()
     
     def __init__(self, text, angle: int = 0, parent=None):
         super().__init__(text, parent)
@@ -140,7 +140,7 @@ class RotatableLabel(QLabel):
     
     def mousePressEvent(self, ev):
         if ev.button() == Qt.MouseButton.LeftButton:
-            self.mouseclicked.emit()
+            self.clicked.emit()
     
     def setAngle(self, angle):
         self.angle = angle

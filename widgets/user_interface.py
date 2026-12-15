@@ -81,11 +81,11 @@ class NumberLineEdit(BaseWidget):
         
         increment_button = ArrowWidget(180)
         increment_button.setContentsMargins(0, 0, 0, 0)
-        increment_button.mouseclicked.connect(lambda: self._incDecNumber(1))
+        increment_button.clicked.connect(lambda: self._incDecNumber(1))
         
         decrement_button = ArrowWidget(0)
         increment_button.setContentsMargins(0, 0, 0, 0)
-        decrement_button.mouseclicked.connect(lambda: self._incDecNumber(-1))
+        decrement_button.clicked.connect(lambda: self._incDecNumber(-1))
         
         buttons_widget.addWidget(increment_button, alignment=Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignLeft)
         buttons_widget.addWidget(decrement_button, alignment=Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignLeft)
@@ -145,7 +145,9 @@ class NumberLineEdit(BaseWidget):
             self.setNumber(number)
 
 class ArrowWidget(QLabel):
-    mouseclicked = pySignal()
+    clicked = pySignal()
+    right_clicked = pySignal()
+    middle_clicked = pySignal()
     
     def __init__(self, angle: int = 0, parent=None):
         super().__init__("▼", parent)
@@ -157,7 +159,11 @@ class ArrowWidget(QLabel):
     
     def mousePressEvent(self, ev):
         if ev.button() == Qt.MouseButton.LeftButton:
-            self.mouseclicked.emit()
+            self.clicked.emit()
+        elif ev.button() == Qt.MouseButton.RightButton:
+            self.right_clicked.emit()
+        elif ev.button() == Qt.MouseButton.MiddleButton:
+            self.middle_clicked.emit()
     
     def setAngle(self, angle):
         self.angle = angle
@@ -376,12 +382,14 @@ class WidgetDropdown[_T](BaseWidget):
         self.header.setProperty("class", "DPC_Header")
         self.header.setFixedHeight(50)
         self.header.setContentsMargins(12, 0, 12, 0)
-        self.header.clicked.connect(lambda: self.tdp_event_func(None))
+        self.header.clicked.connect(self.toogle)
+        self.header.middle_clicked.connect(self.inner_toogle)
         
         self.toogle_icon = ArrowWidget(270)
         self.toogle_icon.setProperty("class", "Arrow")
         self.toogle_icon.setContentsMargins(0, 0, 10, 0)
-        self.toogle_icon.mouseclicked.connect(self.toogle)
+        self.toogle_icon.clicked.connect(self.toogle)
+        self.toogle_icon.middle_clicked.connect(self.inner_toogle)
         
         self.title_widget = QLabel(title) if title is None or isinstance(title, str) else title
         
@@ -394,13 +402,35 @@ class WidgetDropdown[_T](BaseWidget):
         
         self.widget.setVisible(False)
     
+    def _inner_toogle_r_func(self, widget: "WidgetDropdown", visible: bool):
+        widget.toogle_icon.setAngle(0 if not visible else 270)
+        widget.widget.setVisible(not visible)
+        
+        if isinstance(widget.widget, (WidgetDropdown, BaseWidget)):
+            if isinstance(widget.widget, WidgetDropdown):
+                widgs = [widget.widget]
+            else:
+                widgs = widget.widget.getChildren((WidgetDropdown, BaseWidget))
+            
+            for w in widgs:
+                if isinstance(w, WidgetDropdown):
+                    ws = [w]
+                else:
+                    ws = [s_w for s_w in w.getChildren() if isinstance(s_w, WidgetDropdown)]
+                
+                for s_w in ws:
+                    self._inner_toogle_r_func(s_w, visible)
+    
     def tdp_event_func(self, a0: QMouseEvent | None):
         if not self._disabled:
             self.toogle()
     
     def toogle(self):
-        self.toogle_icon.setAngle(0 if self.toogle_icon.angle != 0 else 270)
+        self.toogle_icon.setAngle(0 if not self.widget.isVisible() else 270)
         self.widget.setVisible(not self.widget.isVisible())
+    
+    def inner_toogle(self):
+        self._inner_toogle_r_func(self, self.widget.isVisible())
     
     def beDisabled(self, a0: bool, close_true_open_false=None):
         if a0:

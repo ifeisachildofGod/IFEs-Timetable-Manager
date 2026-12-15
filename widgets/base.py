@@ -51,6 +51,7 @@ def singleShotDaisyChain(*path_funcs: Callable, first_func_params: Optional[tupl
 class CustomLabel(QLabel):
     clicked = pySignal()
     right_clicked = pySignal()
+    middle_clicked = pySignal()
     
     def click(self):
         self.clicked.emit()
@@ -60,6 +61,8 @@ class CustomLabel(QLabel):
             self.clicked.emit()
         elif ev.button() == Qt.MouseButton.RightButton:
             self.right_clicked.emit()
+        elif ev.button() == Qt.MouseButton.MiddleButton:
+            self.middle_clicked.emit()
         
         return super().mousePressEvent(ev)
 
@@ -334,6 +337,9 @@ class Status(Enum):
 
 class BaseWidget(QWidget):
     clicked = pySignal()
+    right_clicked = pySignal()
+    middle_clicked = pySignal()
+    
     key_pressed = pySignal(int)
     
     def __init__(self, layout_type: Optional[type[QVBoxLayout] | type[QHBoxLayout]] = None, parent=None):
@@ -367,7 +373,12 @@ class BaseWidget(QWidget):
         self.container.style().unpolish(self.container)
         self.container.style().polish(self.container)
         
-        self.click()
+        if ev.button() == Qt.MouseButton.LeftButton:
+            self.click()
+        elif ev.button() == Qt.MouseButton.RightButton:
+            self.right_clicked.emit()
+        elif ev.button() == Qt.MouseButton.MiddleButton:
+            self.middle_clicked.emit()
     
     def _mouseRelesed(self, ev):
         self.container.setProperty("pressed", False)

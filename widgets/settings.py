@@ -1391,17 +1391,17 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
         class_attendance_widget = BaseFlowGridWidget(4)
         class_attendance_widget.setVerticalSpacing(4)
         class_attendance_widget.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
-        class_attendance_widget.setFixedHeight(300)
+        class_attendance_widget.setFixedHeight(500)
         
         go_left_label = ArrowWidget(90)
         go_left_label.setContentsMargins(10, 10, 10, 10)
         go_left_label.setProperty("class", "SpecialBG1Hover BorderRadiused")
-        go_left_label.mouseclicked.connect(lambda: filter_period_edit.set(filter_period_edit.period - DAY))
+        go_left_label.clicked.connect(lambda: filter_period_edit.set(filter_period_edit.period - DAY))
         
         go_right_label = ArrowWidget(270)
         go_right_label.setContentsMargins(10, 10, 10, 10)
         go_right_label.setProperty("class", "SpecialBG1Hover BorderRadiused")
-        go_right_label.mouseclicked.connect(lambda: filter_period_edit.set(filter_period_edit.period + DAY))
+        go_right_label.clicked.connect(lambda: filter_period_edit.set(filter_period_edit.period + DAY))
         
         filter_period_edit = GeneralPeriodEditor(self.i_parent._window)
         filter_period_edit.setProperty("class", "BorderRadiused BG2")
@@ -1641,10 +1641,7 @@ class PrefectsSettingEntry(StaffSettingEntry[Prefect]):
             lvl_cls_maker.main_area.scroll_to(lvl_cls_maker.main_area.getWidgetRow(editable_option_widget), 100)
             editable_option_widget.start_editing()
         
-        self.class_info_label = CustomLabel()
-        self.class_info_label.setProperty("class", "Link")
-        self.class_info_label.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.class_info_label.clicked.connect(lambda: self.goto_parent_settings("class levels", self.entry.cls.level.id, f5) if self.entry.cls else None)
+        self.class_info_label = self.get_link(None, lambda: self.goto_parent_settings("class levels", self.entry.cls.level.id, f5) if self.entry.cls else None)
         
         def pf2():
             post_entry = post_editor.main_widget.get(self.entry.post_id)
@@ -1652,10 +1649,7 @@ class PrefectsSettingEntry(StaffSettingEntry[Prefect]):
             post_editor.main_widget.scroll_to(post_editor.main_widget.getWidgetRow(post_entry), 100)
             post_entry.start_editing()
         
-        self.post_info_label = CustomLabel()
-        self.post_info_label.setProperty("class", "Link")
-        self.post_info_label.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.post_info_label.clicked.connect(lambda: singleShotDaisyChain(lambda: post_editor.exec(), pf2) if self.entry.post_id else None)
+        self.post_info_label = self.get_link(None, lambda: singleShotDaisyChain(lambda: post_editor.exec(), pf2) if self.entry.post_id else None)
         
         self.duties_info: KeyedListWidget[str, LabeledField[KeyedListWidget[int, QLabel]]] = KeyedListWidget()
         

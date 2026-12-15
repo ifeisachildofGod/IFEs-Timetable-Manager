@@ -40,6 +40,7 @@ class _Widget_DP_Option(BaseWidget):
 class _SVG_Link(SvgWidget):
     clicked = pySignal()
     right_clicked = pySignal()
+    middle_clicked = pySignal()
     
     def __init__(self, path: str, color: str, hover_color: str):
         super().__init__(path)
@@ -57,6 +58,8 @@ class _SVG_Link(SvgWidget):
             self.clicked.emit()
         elif a0.button() == Qt.MouseButton.RightButton:
             self.right_clicked.emit()
+        elif a0.button() == Qt.MouseButton.MiddleButton:
+            self.middle_clicked.emit()
     
     def enterEvent(self, event):
         super().enterEvent(event)
@@ -82,7 +85,7 @@ class _SubjectOccuranceEdit(BaseWidget):
         self.subject_label.setFont(self.font())
         self.subject_label.setToolTip(subject.name.full())
         self.subject_label.clicked.connect(lambda: entry_parent.goto_parent("subjects", subject.id))
-        self.subject_label.right_clicked.connect(lambda: entry_parent.goto_parent_settings("subjects", subject.id))
+        self.subject_label.middle_clicked.connect(lambda: entry_parent.goto_parent_settings("subjects", subject.id))
         
         sub_widget = BaseWidget()
         sub_widget.setProperty("class", "SubjectClassViewEntryEdits")
@@ -126,7 +129,7 @@ class SettingOptionSelectionList[_T](BaseSelectionList[_T]):
         
         parent_link = _SVG_Link("src/images/svg/square-arrow-up-right-exit.svg", THEME_MANAGER.pallete_get("text"), THEME_MANAGER.pallete_get("fg3"))
         parent_link.clicked.connect(lambda: self._parent.goto_parent(self.goto_name, widget.id))
-        parent_link.right_clicked.connect(lambda: self._parent.goto_parent_settings(self.goto_name, widget.id))
+        parent_link.middle_clicked.connect(lambda: self._parent.goto_parent_settings(self.goto_name, widget.id))
         
         w.addWidget(parent_link)
         
@@ -135,10 +138,18 @@ class SettingOptionSelectionList[_T](BaseSelectionList[_T]):
         return super().insertWidget(index, widget, stretch, alignment)
 
 class SettingOptionDropdownCheckBoxes[_K, _T](KeyedListScrollWidget[ID, WidgetDropdown[KeyedListWidget[_K, _T]]]):
+    def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
+        super().__init__()
+        
+        self.id = id
+        self._parent = parent
+        self.sync = sync
+        self.timetable_editor = timetable_editor
+    
     def get_dp_title(self, text: str, parent_name: str, id: ID):
         parent_link = _SVG_Link("src/images/svg/square-arrow-up-right-exit.svg", THEME_MANAGER.pallete_get("fg3"), THEME_MANAGER.pallete_get("fg1"))
         parent_link.clicked.connect(lambda: self._parent.goto_parent(parent_name, id))
-        parent_link.right_clicked.connect(lambda: self._parent.goto_parent_settings(parent_name, id))
+        parent_link.middle_clicked.connect(lambda: self._parent.goto_parent_settings(parent_name, id))
         
         widget = BaseWidget(QHBoxLayout)
         widget.setProperty("class", "NoBackground")
@@ -250,16 +261,11 @@ class Subject_SelectionList(SettingOptionSelectionList[Teacher]):
 
 class Subject_DropdownCheckBoxes(SettingOptionDropdownCheckBoxes[CLASS_ID, _Widget_DP_Option]):
     def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
-        super().__init__()
+        super().__init__(parent, id, sync, timetable_editor)
         
         self.__init = True
         
-        self.id = id
-        self._parent = parent
         self.entry = SCHOOL.subjects[self.id]
-        self.sync = sync
-        
-        self.timetable_editor = timetable_editor
         
         self.setFixedSize(550, 400)
         
@@ -460,15 +466,9 @@ class CombinedSubject_SelectionList(SettingOptionSelectionList[Subject]):
 
 class CombinedSubject_DropdownCheckBoxes(SettingOptionDropdownCheckBoxes[ID, WidgetDropdown[KeyedListWidget[CLASS_ID, _Widget_DP_Option]]]):
     def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
-        super().__init__()
+        super().__init__(parent, id, sync, timetable_editor)
         
         self.__init = True
-        
-        self.id = id
-        self._parent = parent
-        self.sync = sync
-        
-        self.timetable_editor = timetable_editor
         
         self.entry: CombinedSubject = SCHOOL.subjects[self.id]
         
@@ -724,15 +724,9 @@ class Teacher_SelectionList(SettingOptionSelectionList[Subject]):
 
 class Teacher_DropdownCheckBoxes(SettingOptionDropdownCheckBoxes[ID, WidgetDropdown[KeyedListWidget[CLASS_ID, _Widget_DP_Option]]]):
     def __init__(self, parent: BaseSettingEntry, id: ID, sync: SyncManager, timetable_editor: SchoolTimetableEditor):
-        super().__init__()
+        super().__init__(parent, id, sync, timetable_editor)
         
         self.__init = True
-        
-        self.id = id
-        self._parent = parent
-        self.sync = sync
-        
-        self.timetable_editor = timetable_editor
         
         self.entry = SCHOOL.teachers[self.id]
         
@@ -977,7 +971,7 @@ class Teacher_DropdownCheckBoxes(SettingOptionDropdownCheckBoxes[ID, WidgetDropd
                         c_box.click()
                 
                 if ccbt[subject.id]["widget_dp"][class_id].toogle_icon.angle != 270:
-                    ccbt[subject.id]["widget_dp"][class_id].toogle_icon.mouseclicked.emit()
+                    ccbt[subject.id]["widget_dp"][class_id].toogle_icon.clicked.emit()
                 
                 if max_random_text_input.number() == -1:
                     max_random_text_input.setNumber(SCHOOL.settings.DEFAULT_max_classes)
@@ -1071,8 +1065,8 @@ class Teacher_DropdownCheckBoxes(SettingOptionDropdownCheckBoxes[ID, WidgetDropd
             
             dp_widget_option.checkbox.setDisabled(is_disabled)
             
-            self.class_check_box_tracker[subject.id]["sub_cbs"][lvl.id][cls_id] = dp_widget_option.checkbox
-            self.class_check_box_tracker[subject.id]["cls_cb_widget"][lvl.id][cls_id] = dp_widget_option
+            ccbt[subject.id]["sub_cbs"][lvl.id][cls_id] = dp_widget_option.checkbox
+            ccbt[subject.id]["cls_cb_widget"][lvl.id][cls_id] = dp_widget_option
             
             if not is_disabled and optionState:
                 clicked_cbs.append(dp_widget_option.checkbox)
@@ -2489,7 +2483,8 @@ def subject_name_update(subjectID: ID, timetable_editor: SchoolTimetableEditor, 
         else:
             continue
         
-        entry.i_parent._window.classes_widget.widgets[cls.level.id].update_subject_info(subject)
+        if subject.id in cls.level.subjects_occurence:
+            entry.i_parent._window.classes_widget.widgets[cls.level.id].update_subject_info(subject)
         
         for combo_dict in timetable_editor.combination_widgets[cls.level.id].combo_box_widgets:
             for cb in combo_dict["subjects"]:
