@@ -31,15 +31,12 @@ def singleShotDaisyChain(*path_funcs: Callable, first_func_params: Optional[tupl
         func = sub_path_funcs.pop(0)
         
         if func:
-            if func.__code__.co_argcount == 0:
-                p_f_o = ()
+            if isinstance(first_func_params, tuple):
+                p_f_o = first_func_params
             else:
-                if isinstance(first_func_params, tuple):
-                    p_f_o = first_func_params
-                else:
-                    p_f_o = (first_func_params, )
+                p_f_o = (first_func_params, )
             
-            output = func(*p_f_o)
+            output = func(*p_f_o[:func.__code__.co_argcount])
         else:
             output = None
         
@@ -328,6 +325,40 @@ class SvgWidget(QWidget):
         self.renderer.render(
             painter, QRectF(x, y, width, height)
         )
+
+class SVG_Link(SvgWidget):
+    clicked = pySignal()
+    right_clicked = pySignal()
+    middle_clicked = pySignal()
+    
+    def __init__(self, path: str, color: str, hover_color: str):
+        super().__init__(path)
+        
+        self.color = color
+        self.hover_color = hover_color
+        
+        self.set_all_colors(self.color)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+    
+    def mousePressEvent(self, a0):
+        super().mousePressEvent(a0)
+        
+        if a0.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        elif a0.button() == Qt.MouseButton.RightButton:
+            self.right_clicked.emit()
+        elif a0.button() == Qt.MouseButton.MiddleButton:
+            self.middle_clicked.emit()
+    
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        
+        self.set_all_colors(self.hover_color)
+    
+    def leaveEvent(self, a0):
+        super().leaveEvent(a0)
+        
+        self.set_all_colors(self.color)
 
 class Status(Enum):
     MESSAGE = "MESSAGE"
@@ -815,6 +846,9 @@ class BaseFlowGridWidget(BaseScrollWidget):
         
         self.widgets: list[BaseWidget] = []
         self.widget_count = 0
+    
+    def getChildren(self, a0: Optional[type[_T] | tuple[type[_T]]] = None):
+        return [w for widg in self.widgets for w in widg.getChildren(a0)]
     
     def setAlignment(self, alignment):
         for widget in self.widgets:
@@ -1612,8 +1646,6 @@ class SettingsScreen[_T](BaseWidget):
         
         self.i_parent.add_buttons_widget.setVisible(False)
         
-        self.focusInput()
-
         self.custom_settings_widgets = {n: w for n, w, _ in custom_settings_data}
         
         self.addWidget(self.top_widget)
@@ -1628,6 +1660,8 @@ class SettingsScreen[_T](BaseWidget):
         shortcut = QShortcut(QKeySequence("Esc"), self)
         shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         shortcut.activated.connect(self.go_back)
+        
+        self.focusInput()
     
     def setTextEdits(self, simple: str, extendend: list[str]):
         self.simple_line_edit.setText(simple)
@@ -1714,7 +1748,7 @@ class SettingsScreen[_T](BaseWidget):
         self._parent.simple_name_empty(text)
     
     def focusInput(self):
-        QTimer.singleShot(100, self._focusInput)
+        QTimer.singleShot(0, self._focusInput)
     
     def toogle_name_format(self, update: bool = True):
         if self.extended_line_edits:
@@ -1926,13 +1960,13 @@ class BaseSettingEntry[_T](BaseWidget):
         
         return func
     
-    def goto_parent(self, parent_name: str, id: ID, after1: Optional[Callable[[BaseSettingEntry], None]] = None, after2: Optional[Callable] = None):
+    def goto_entry(self, parent_name: str, id: ID, after1: Optional[Callable[[BaseSettingEntry], None]] = None, after2: Optional[Callable] = None):
         def f1():
             btn = next(b for b, _ in self.i_parent._window.option_buttons if b.text().lower() == parent_name)
             btn.click()
         
         def f2():
-            self.settings_screen.go_back()
+            self.settings_screen.go_back_button.click()
         
         def f3():
             parent_i_parent: BaseSettingWidget = self.i_parent._window.option_name_mapping[parent_name]
@@ -1949,8 +1983,8 @@ class BaseSettingEntry[_T](BaseWidget):
         else:
             singleShotDaisyChain(f3, after1, after2)
     
-    def goto_parent_settings(self, parent_name: str, id: ID, after: Optional[Callable[[SettingsScreen], None]] = None):
-        self.goto_parent(parent_name, id, lambda e: e.open_settings(), after)
+    def goto_entry_settings(self, parent_name: str, id: ID, after: Optional[Callable[[SettingsScreen], None]] = None):
+        self.goto_entry(parent_name, id, lambda e: e.click(), after)
     
     def make_link_func(self, index: int, *funcs: Callable):
         def link_func():
@@ -2104,6 +2138,14 @@ class BaseSettingWidget[_T](BaseWidget):
                 self.__init = True
                 self.widgets[id].delete()
                 self.__init = False
+    
+    def goto_entry(self, id: ID):
+        self.option_button.click()
+        
+        self.scroll_widget.scroll_to(self.widgets[id], 100)
+    
+    def goto_entry_settings(self, id: ID):
+        singleShotDaisyChain(lambda: self.goto_entry(id), lambda: self.widgets[id].open_settings())
     
     def init_saved_variables(self):
         global_variables = self.get_global()
@@ -2282,8 +2324,7 @@ class _BaseSelectObjectWidget(BaseWidget):
         self.on_remove = on_remove
         self.on_opp_remove = on_opp_remove
         
-        metrics = QFontMetrics(self.font())
-        label = QLabel(metrics.elidedText(self.text, Qt.TextElideMode.ElideRight, 200))
+        label = QLabel(QFontMetrics(self.font()).elidedText(self.text, Qt.TextElideMode.ElideRight, 200))
         label.setFont(self.font())
         label.setToolTip(self.text)
         

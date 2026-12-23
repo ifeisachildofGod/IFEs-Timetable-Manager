@@ -16,7 +16,8 @@ PALETTES = {
         "combinedsubject_bg": "#530173",
         "teacher_bg": "#0248B0",
         "prefect_bg": "#050088",
-        "classlevel_bg": "#ffffff"
+        "classlevel_bg": "#ffffff",
+        "timetable_bg": "#006FAA"
     },
 
     "main-palette":{
@@ -374,6 +375,9 @@ STYLESHEET = '''
         color: {disabled__text};
         background: none;
     }}
+    QLabel.NoUnderline {{
+        text-decoration: None;
+    }}
     QLabel.Link {{
         color: {fg3};
         font-weight: bold;
@@ -392,7 +396,7 @@ STYLESHEET = '''
     QLabel.Link2:hover {{
         color: {fg3};
         font-weight: bold;
-        text-decoration-color: {fg1};
+        text-decoration-color: {fg3};
     }}
     QLabel.StatusBarSeperator {{
         color: {pressed__text};
@@ -414,6 +418,13 @@ STYLESHEET = '''
         background-color: {disabled__bg4};
     }}
     
+    QWidget.TeacherTimetableStatEntry {{
+        border-radius: 15px;
+        background-color: {timetable_bg};
+    }}
+    QWidget.TeacherTimetableStatEntry:hover {{
+        background-color: {hover__timetable_bg};
+    }}
     
     QSlider {{
         color: {fg1};
@@ -969,7 +980,7 @@ STYLESHEET = '''
         margin: 2px;
     }}
     QLabel.RemSubjectItem:hover {{
-        background-color: {hover__bg3};
+        background-color: {hover__bg5};
     }}
     
     
@@ -984,9 +995,12 @@ STYLESHEET = '''
     
     
     QLabel.Title {{
+        color: {text};
+        font-size: 15px;
         font-weight: bold;
         padding: 10px;
         background: none;
+        text-decoration: none;
     }}
     
     QPushButton.Timetable_DP_OptionText {{

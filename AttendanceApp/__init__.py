@@ -11,10 +11,10 @@ from .theme import AttendanceThemeManager
 class AttendanceManager(TabViewWidget):
     search_state_changed = pySignal(str)
     
-    def __init__(self, parent: QMainWindow, option_button: QPushButton, sync: SyncManager) -> None:
+    def __init__(self, window: QMainWindow, option_button: QPushButton, sync: SyncManager) -> None:
         super().__init__()
         
-        self._parent = parent
+        self._window = window
         self.sync = sync
         self.option_button = option_button
         
@@ -31,9 +31,9 @@ class AttendanceManager(TabViewWidget):
         sidebar_layout.setSpacing(0)
         sidebar_layout.setContentsMargins(0, 0, 0, 0)
         
-        self.attendance_chart_widget = AttendanceBarWidget(self._parent)
+        self.attendance_chart_widget = AttendanceBarWidget(self._window)
         self.punctuality_graph_widget = PunctualityGraphWidget()
-        self.attendance_widget = AttendanceWidget(self, self.attendance_chart_widget, self.punctuality_graph_widget, self._parent.comm_system, self.sync)
+        self.attendance_widget = AttendanceWidget(self, self.attendance_chart_widget, self.punctuality_graph_widget, self._window.comm_system, self.sync)
         
         def _changed_to_attendance_graph_widget(_, from_main_page: bool = False):
             self._set_search_state("")
@@ -617,6 +617,13 @@ class AttendanceWidget(BaseScrollListWidget):
             
             SCHOOL.attendance.attendance_data.append(entry)
             staff.attendance.append(entry)
+            
+            LOADED_SCHOOL.attendance.attendance_data.append(entry)
+            
+            staff_store = LOADED_SCHOOL.prefects if staff.id in SCHOOL.prefects else LOADED_SCHOOL.teachers
+            staff_store[staff.id] = staff
+            
+            self.parent_widget._window.silent_save(LOADED_SCHOOL)
             
             self._add_attendance_log(entry, len(SCHOOL.attendance.attendance_data) - 1)
             

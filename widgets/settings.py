@@ -20,23 +20,28 @@ _T = TypeVar("_T")
 
 
 class _Teacher_ClassAttendanceWidget(BaseWidget):
-    def __init__(self, entry: AttendanceEntry, cls: Class, period_index: int):
+    def __init__(self, parent: TeachersSettingEntry, entry: AttendanceEntry, cls: Class, period_index: int, period_amt: int, check_state: Optional[bool] = None):
         super().__init__()
         
+        self._parent = parent
         self.entry = entry
         self.cls = cls
         self.period_index = period_index
+        self.period_amt = period_amt
+        self.check_state = check_state
         
         self.setContentsMargins(10, 10, 10, 10)
         self.setProperty("class", "BorderRadiused Bordered SpecialBG1")
         
-        break_period = next(i + 1 for i, s_p in enumerate(self.cls.timetable.table[self.entry.period.day]) if s_p.id == BreakPeriod.id)
+        self.check_state_label = QLabel()
         
-        time_setting = SCHOOL.settings.TIMETABLE_time_settings[self.cls.level.id].get(self.entry.period.day, SCHOOL.settings.TIMETABLE_time_settings[self.cls.level.id]["Everyday"])
-        time_stamps = time_setting.get_timetable_stamps(len(self.cls.timetable.table[self.entry.period.day]), break_period)
+        self.time_label = CustomLabel()
+        self.time_label.setProperty("class", "Link")
+        self.time_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.time_label.clicked.connect(self.goto)
         
         self.addWidget(QLabel(f"<span style='font-weight: 700; font-size: 28px'>{self.cls.level.name.full()} {self.cls.name}</span>"), alignment=Qt.AlignmentFlag.AlignCenter)
-        self.addWidget(QLabel(f"<span style='font-weight: 900; font-size: 25px; color: {THEME_MANAGER.pallete_get("fg1")};'>{time_stamps[self.period_index]}</span>"), alignment=Qt.AlignmentFlag.AlignCenter)
+        self.addWidget(self.time_label, alignment=Qt.AlignmentFlag.AlignCenter)
         
         base = BaseWidget(QHBoxLayout)
         base.setContentsMargins(0, 0, 0, 0)
@@ -49,7 +54,40 @@ class _Teacher_ClassAttendanceWidget(BaseWidget):
         base.addWidget(QLabel(f"<span style='font-size: 20px; font-weight: 700; color: {THEME_MANAGER.pallete_get("disabled")};'>{self.entry.period.day}, {self.entry.period.date}<br>{self.entry.period.month} {self.entry.period.year}</span>"), stretch=1)
         
         self.addWidget(base, alignment=Qt.AlignmentFlag.AlignCenter)
-        self.addWidget(QLabel(f"<span style='font-size: 25px; font-weight: 700; color: {THEME_MANAGER.pallete_get("fg4")};'>Check-{"In" if self.entry.is_check_in else "Out"}</span>"), alignment=Qt.AlignmentFlag.AlignCenter)
+        self.addWidget(self.check_state_label, alignment=Qt.AlignmentFlag.AlignCenter)
+        
+        self.setPeriodAmount(self.period_amt)
+        self.setCheckState(self.check_state)
+    
+    def goto(self):
+        subject_id = self.cls.timetable.table[self.entry.period.day][self.period_index].id
+        singleShotDaisyChain(lambda: self._parent.timetable_editor.option_button.click(), lambda: self._parent.timetable_editor.goto_timetable_items(self.cls, [(self.entry.period.day, self.period_index + i) for i in range(self.period_amt)], subject_id))
+    
+    def setCheckState(self, check_state: bool):
+        self.check_state = check_state
+        
+        if self.check_state is None:
+            text = "Missed"
+            color = THEME_MANAGER.pallete_get("sl_unselected")
+        elif self.check_state:
+            text = "Incomplete"
+            color = THEME_MANAGER.pallete_get("fg4")
+        else:
+            text = "Complete"
+            color = THEME_MANAGER.pallete_get("sl_selected")
+        
+        self.check_state_label.setText(f"<span style='font-size: 25px; font-weight: 700; color: {color};'>{text}</span>")
+    
+    def setPeriodAmount(self, period_amt: int):
+        self.period_amt = period_amt
+        
+        break_period = next(i + 1 for i, s_p in enumerate(self.cls.timetable.table[self.entry.period.day]) if s_p.id == BreakPeriod.id)
+        
+        time_setting = SCHOOL.settings.TIMETABLE_time_settings[self.cls.level.id].get(self.entry.period.day, SCHOOL.settings.TIMETABLE_time_settings[self.cls.level.id]["Everyday"])
+        time_stamps = time_setting.get_timetable_stamps(len(self.cls.timetable.table[self.entry.period.day]), break_period)
+        
+        time = f"{time_stamps[self.period_index].split("-")[0].strip()} - {time_stamps[self.period_index + self.period_amt - 1].split("-")[1].strip()}"
+        self.time_label.setText(f"<span style='font-weight: 900; font-size: 25px; color: {THEME_MANAGER.pallete_get("fg1")};'>{time}{f" ({self.period_amt} periods)" if self.period_amt > 1 else ""}</span>")
 
 class _Prefect_PostEditor(BaseSettingDialog):
     def __init__(self, parent: StaffMainWidget, title: str, attendance_manager: AttendanceManager, sync: SyncManager):
@@ -1050,9 +1088,8 @@ class CombinedSubjectsSettingEntry(BaseSettingEntry[CombinedSubject]):
         combined_subject_name_update(self.id, self.timetable_editor, self)
 
 class TeachersSettingEntry(StaffSettingEntry[Teacher]):
-    def __init__(self, parent: StaffMainWidget, entry: Optional[Teacher], timetable_editor: SchoolTimetableEditor, attendance_manager: AttendanceManager, class_attendance_signal: pyBoundSignal, sync: SyncManager, stack: QStackedWidget, id: Optional[ID] =  None):
+    def __init__(self, parent: StaffMainWidget, entry: Optional[Teacher], timetable_editor: SchoolTimetableEditor, attendance_manager: AttendanceManager, sync: SyncManager, stack: QStackedWidget, id: Optional[ID] =  None):
         self.timetable_editor = timetable_editor
-        self.class_attendance_signal = class_attendance_signal
         
         super().__init__(
             parent,
@@ -1089,8 +1126,6 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
             for cls in subject.classes.values():
                 if next((True for s in SCHOOL.subjects.values() if isinstance(s, CombinedSubject) and s.classes.get(subject.id, {}).get(cls.id)), False) or (subject.id in cls.subjects and cls.subjects[subject.id].teacher is not None and self.entry.id == cls.subjects[subject.id].teacher.id):
                     self.add_class_subject_info(subject, cls)
-        
-        self.class_attendance_signal.connect(self.add_teacher_class_attendance)
     
     def sync_reload(self, action, teacher_id, data):
         super().sync_reload(action, data)
@@ -1193,30 +1228,16 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
                         dp_cb_widget.checkbox.click()
                         teacher_dp.__init = False
     
-    def _get_class_attendance_check_states(self, period: Period, break_period: int, previous_entry: AttendanceEntry, time_setting: TimetableTime, time_stamps: list[Time]):
-        total_duration = period.time.in_minutes() - time_setting.start_time.in_minutes()
-        is_at_or_beyond_break = (total_duration // time_setting.interval) >= (break_period - 1)
-        break_interval_adjustment = (time_setting.break_time_duration - time_setting.interval) * is_at_or_beyond_break
-        
-        attendance_p_index = int((total_duration - break_interval_adjustment) // time_setting.interval)
-        
-        p_start_time = time_stamps[attendance_p_index]
-        p_end_time = time_stamps[attendance_p_index + 1]
-        
-        return attendance_p_index, validate_and_determine_check_state(
-            period,
-            p_start_time,
-            p_end_time,
-            SCHOOL.attendance.teacher_attendance_time_settings.check_in_border_interval_minutes,
-            SCHOOL.attendance.teacher_attendance_time_settings.check_out_border_interval_minutes,
-            SCHOOL.attendance.teacher_attendance_time_settings.timeline_dates,
-            previous_entry
-        )
-    
     def _make_filter_class_attendance_func(self, widget: BaseFlowGridWidget):
         def func(period: Period):
             for c_att_widget in widget.getChildren(_Teacher_ClassAttendanceWidget):
                 c_att_widget.setVisible(period.year != c_att_widget.entry.period.year or period.month != c_att_widget.entry.period.month or period.date != c_att_widget.entry.period.date)
+        
+        return func
+    
+    def _make_class_goto_function(self, cls: Class, day: str, periods: list[int], subject_id: ID):
+        def func():
+            singleShotDaisyChain(lambda: self.timetable_editor.option_button.click(), lambda: self.timetable_editor.goto_timetable_items(cls, [(day, p) for p in periods], subject_id))
         
         return func
     
@@ -1231,6 +1252,28 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
                     c_att_widget.setVisible(True)
         
         return func
+    
+    def _add_class_attendance_widget(self, main_widget: BaseFlowGridWidget, entry: AttendanceEntry, cls: Class, period_index: int, period_amt: int):
+        main_widget.addWidget(_Teacher_ClassAttendanceWidget(self, entry, cls, period_index, period_amt, entry.is_check_in), alignment=Qt.AlignmentFlag.AlignCenter)
+    
+    def _update_class_attendance_widget(self, main_widget: BaseFlowGridWidget, index: int):
+        entry, cls, period_index, period_amt = self.entry.class_attendance[index]
+        
+        for widget in reversed(main_widget.getChildren(_Teacher_ClassAttendanceWidget)):
+            if (
+                cls.id == widget.cls.id and
+                period_index == widget.period_index and
+                entry.period.day == widget.entry.period.day and
+                entry.period.date == widget.entry.period.date and
+                entry.period.month == widget.entry.period.month and
+                entry.period.year == widget.entry.period.year
+            ):
+                widget.setPeriodAmount(period_amt)
+                widget.setCheckState(entry.is_check_in)
+                
+                break
+        else:
+            raise ValueError("InternalError: No matching class attendance widget")
     
     def update_subject_info(self, subject: Subject):
         self.subjects_info_list.get(subject.id).setText(subject.name.full())
@@ -1279,62 +1322,149 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
         self.final_subject_class_selection_info_list.get(subject.id).inner_widget.addWidget(cls.id, self.get_link(None, self.make_link_func(1, open_subj_dp, last_func)))
         self.update_class_subject_info(subject, cls)
     
-    def add_teacher_class_attendance(self, info: tuple[str, str]):
-        iud, period_str = info
+    def add_class_attendance(self, period: Period, cls: Class):
+        break_period = next(i + 1 for i, s_p in enumerate(cls.timetable.table[period.day]) if s_p.id == BreakPeriod.id)
         
-        if iud != self.entry.IUD:
-            return
+        time_setting = SCHOOL.settings.TIMETABLE_time_settings[cls.level.id].get(period.day, SCHOOL.settings.TIMETABLE_time_settings[cls.level.id]["Everyday"])
+        time_stamps = time_setting.get_time_stamps(len(cls.timetable.table[period.day]), break_period)
+        cin_interval_max = SCHOOL.attendance.teacher_class_attendance_time_settings.check_in_border_interval_minutes
+        cout_interval_max = SCHOOL.attendance.teacher_class_attendance_time_settings.check_out_border_interval_minutes
+        timeline_dates = SCHOOL.attendance.teacher_class_attendance_time_settings.timeline_dates
         
-        period = Period.from_time_str(period_str.strip()) if period_str.strip() else Period.from_time_str(time.ctime())
-        previous_entry = next((entry for entry in sorted(self.entry.class_attendance, key=lambda e: period.in_minutes() - e.period.in_minutes()) if period.time.in_minutes() > entry.period.time.in_minutes() and period.day == entry.period.day and period.date == entry.period.date and period.month == entry.period.month and period.year == entry.period.year), None)
+        min_abs_diff = math.inf
+        min_diff = None
         
-        s_period_index = None
-        check_state = None
+        closest_index = None
+        error_data =  None
+        att_info = None
         
-        for s in self.entry.subjects.values():
-            c_subjs = [s_s for s_s in SCHOOL.subjects.values() if isinstance(s_s, CombinedSubject) and s.id in s_s.classes]
+        for i, t in enumerate(time_stamps):
+            if i < len(cls.timetable.table[period.day]):
+                diff = period.time.in_minutes() - t.in_minutes()
+                abs_diff = math.fabs(diff)
+                
+                if abs_diff < min_abs_diff:
+                    closest_index = i
+                    min_diff = diff
+                    min_abs_diff = abs_diff
+        
+        prev_info = next(
+            (
+                (i, p_index)
+                for i, (att_entry, c, p_index, p_amt) in
+                enumerate(sorted(self.entry.class_attendance, key=lambda e: period.in_minutes() - e[0].period.in_minutes()))
+                if (
+                    c.id == cls.id and
+                    period.time.in_minutes() > att_entry.period.time.in_minutes() and
+                    period.day == att_entry.period.day and
+                    period.date == att_entry.period.date and
+                    period.month == att_entry.period.month and
+                    period.year == att_entry.period.year and
+                    (att_entry.is_check_in or abs(closest_index - p_index) - p_amt in (0, 1))
+                )
+            ),
+            None
+        )
+        
+        prev_entry_info = next(
+            (
+                (att_entry, p_amt)
+                for att_entry, c, p_index, p_amt in
+                sorted(self.entry.class_attendance, key=lambda e: period.in_minutes() - e[0].period.in_minutes())
+                if (
+                    c.id == cls.id and
+                    p_index <= closest_index <= p_index + p_amt - 1 and
+                    period.day == att_entry.period.day and
+                    period.date == att_entry.period.date and
+                    period.month == att_entry.period.month and
+                    period.year == att_entry.period.year
+                )
+            ),
+            None
+        )
+        
+        if next((True for t_d in timeline_dates if t_d[0].in_minutes() <= period.in_minutes() <= t_d[1].in_minutes()), False):
+            curr_s = cls.timetable.table[period.day][closest_index]
             
-            for cls in s.classes.values():
-                break_period = next(i + 1 for i, s_p in enumerate(cls.timetable.table[period.day]) if s_p.id == BreakPeriod.id)
+            if prev_info is not None:
+                info_index, prev_index = prev_info
                 
-                time_setting = SCHOOL.settings.TIMETABLE_time_settings[cls.level.id].get(period.day, SCHOOL.settings.TIMETABLE_time_settings[cls.level.id]["Everyday"])
-                time_stamps = time_setting.get_time_stamps(len(cls.timetable.table[period.day]), break_period)
+                prev_s = cls.timetable.table[period.day][prev_index]
                 
-                if s.id in cls.subjects and cls.subjects[s.id].teacher is not None and cls.subjects[s.id].teacher.id == self.entry.id:
-                    s_period_index, check_state = self._get_class_attendance_check_states(period, break_period, previous_entry, time_setting, time_stamps)
+                period_amount = closest_index - prev_index
+                
+                if period_amount:
+                    if prev_s.id == curr_s.id or (closest_index and prev_s.id == cls.timetable.table[period.day][closest_index - 1].id):
+                        if min_abs_diff <= cout_interval_max:
+                            if not prev_entry_info or (not prev_entry_info[0].is_check_in and prev_entry_info[1] != period_amount):
+                                rep_att_entry, _, rep_period_index, _ = self.entry.class_attendance[info_index]
+                                att_info = info_index, (rep_att_entry, cls, rep_period_index, period_amount)
+                            else:
+                                error_data = "CheckOutError", "Can only check out of class once"
+                        elif min_diff < 0:
+                            error_data = "CheckOutError", "Check-Out time is too early"
+                        else:
+                            error_data = "CheckOutError", "Check-Out time is too late"
+                    elif curr_s.id == BreakPeriod.id:
+                        error_data = "BreakTimeEncroachmentError", "Cannot Check-Out this late into break time"
+                    else:
+                        error_data = "CheckOutError", "Check-Out time is too late (Encroaches on another subjects time)"
                 else:
-                    for c_subj in c_subjs:
-                        if c_subj.id in cls.subjects and (cls_c_subj_teacher := next(s_s.teacher for s_s in cls.subjects[c_subj.id].subjects if s.id == s_s.id)) is not None and cls_c_subj_teacher.id == self.entry.id:
-                            s_period_index, check_state = self._get_class_attendance_check_states(period, break_period, previous_entry, time_setting, time_stamps)
-                
-                if isinstance(check_state, bool) and s_period_index is not None:
-                    break
+                    error_data = "CheckOutError", "Cannot Check-Out of Class immediately after Checking-In"
+            elif (isinstance(curr_s, Subject) and curr_s.id in self.entry.subjects) or (isinstance(curr_s, CombinedSubject) and ((True for s_s in curr_s.subjects if s_s.id in self.entry.subjects), False)):
+                if min_abs_diff <= cin_interval_max:
+                    if not prev_entry_info:
+                        att_info = AttendanceEntry(period, self.entry, True), cls, closest_index, 1
+                    else:
+                        error_data = "CheckInError", "Can only check into class once"
+                elif min_diff < 0:
+                    error_data = "CheckInError", "Check-In time is too early"
+                else:
+                    error_data = "CheckInError", "Check-In time is too late"
+            elif curr_s.id == BreakPeriod.id:
+                error_data = "BreakTimeEncroachmentError", "Cannot start a class this deep into break time"
+            else:
+                error_data = "CheckInError", "No Class at this Time"
+        else:
+            error_data = "TimelineError", "There are no classes during this period"
         
-        if isinstance(check_state, bool):
-            is_check_in = check_state
-        elif isinstance(check_state, tuple):
-            send_msg, scan_failed_msg = check_state
+        if error_data:
+            err_name, err_msg = error_data
             
             self.comm_system.send_message(f"UNSCANNED")
             
             QTimer.singleShot(
                 500,
-                lambda: self.comm_system.send_message(f"    Invalid     _    {send_msg}")
+                lambda: self.comm_system.send_message(f"{" " * int((16 - len(err_name)) / 2)}{err_name}")
             )
             
-            QMessageBox.warning(self.parent_widget, f"{send_msg.replace("-", "")}Error", scan_failed_msg.replace("duty", "class"))
+            QMessageBox.warning(self.i_parent, err_name, err_msg)
             
             return
+        elif att_info:
+            if len(att_info) == 2:
+                i, info = att_info
+                att_entry, *_ = info
+                
+                att_entry.is_check_in = False
+                
+                self.entry.class_attendance[i] = info
+                
+                att_info = info
+                
+                if self.settings_screen:
+                    self._update_class_attendance_widget(self.settings_screen.custom_settings_widgets["Class Attendance"].getChildren(BaseWidget)[1], i)
+            else:
+                self.entry.class_attendance.append(att_info)
+                
+                if self.settings_screen:
+                    self._add_class_attendance_widget(self.settings_screen.custom_settings_widgets["Class Attendance"].getChildren(BaseWidget)[1], *att_info)
+            
+            LOADED_SCHOOL.teachers[self.entry.id].class_attendance = self.entry.class_attendance
+            
+            self.i_parent._window.silent_save(LOADED_SCHOOL)
         else:
-            raise ValueError(f"InternalError: Check state is an invalid type ({type(check_state)})")
-        
-        att_entry = AttendanceEntry(period, self.entry, is_check_in)
-        
-        self.entry.class_attendance.append((att_entry, cls, s_period_index))
-        
-        if self.settings_screen:
-            class_attendance_widget = self.settings_screen.custom_settings_widgets["Class Attendance"]
-            class_attendance_widget.getChildren(BaseWidget)[1].addWidget(_Teacher_ClassAttendanceWidget(att_entry, cls, s_period_index), alignment=Qt.AlignmentFlag.AlignCenter)
+            raise ValueError(f"InternalError: No action possible at this point")
     
     def get_staff_attendance_data(self):
         weeks_data = {}
@@ -1426,8 +1556,8 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
         filter_widget_wrapper.addWidget(filter_widget)
         filter_widget_wrapper.addWidget(enabled_checkbox, alignment=Qt.AlignmentFlag.AlignLeft)
         
-        for entry, cls, period_index in self.entry.class_attendance:
-            class_attendance_widget.addWidget(_Teacher_ClassAttendanceWidget(entry, cls, period_index), alignment=Qt.AlignmentFlag.AlignCenter)
+        for entry, cls, period_index, period_amt in self.entry.class_attendance:
+            self._add_class_attendance_widget(class_attendance_widget, entry, cls, period_index, period_amt)
         
         enabled_filter_func(False)
         
@@ -1438,9 +1568,8 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
     
     def new_stats_widgets(self):
         stats_widget = BaseScrollWidget(QHBoxLayout)
-
         stats_widget.setContentsMargins(50, 20, 50, 20)
-        stats_widget.setMinimumHeight(200)
+        stats_widget.setFixedHeight(350)
         stats_widget.setSpacing(150)
         
         weeks_data, plot_data = self.get_staff_attendance_data()
@@ -1509,9 +1638,12 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
             <br>
             """)
         
-        duties_widget = BaseWidget()
-        
-        duty_days_map: dict[str, dict[str, QLabel]] = {}
+        duties_widget = BaseFlowGridWidget(2)
+        duties_widget.setFixedSize(700, 300)
+        duties_widget.setVerticalSpacing(10)
+        duties_widget.setHorizontalSpacing(10)
+        duties_widget.setContentsMargins(0, 0, 0, 0)
+        duties_widget.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
         
         for subject in self.entry.subjects.values():
             cls_displayed_list = []
@@ -1537,27 +1669,54 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
                     else:
                         continue
                     
-                    if day not in duty_days_map:
-                        duty_days_map[day] = QLabel()
-                        duties_widget.addWidget(LabeledField(day, duty_days_map[day]))
-                    
                     timing = SCHOOL.settings.TIMETABLE_time_settings[cls.level.id].get(day, SCHOOL.settings.TIMETABLE_time_settings[cls.level.id]["Everyday"])
                     stamps = timing.get_timetable_stamps(cls.level.period_amount, cls.level.break_period)
                     
-                    for period in (i + 1 for i, s in enumerate(cls.timetable.table[day]) if s.id == subject.id):
-                        duty_days_map[day].setText(
-                            duty_days_map[day].text() + f"""
-                                <span>
-                                    <span style='font-size: 20px; font-weight: 500; color: {THEME_MANAGER.process_stylesheet("{disabled}")};'>
-                                        {cls.level.name.full()} {cls.name} ● {positionify(period)} Period ● <span style="color: {THEME_MANAGER.process_stylesheet("{sl_selected}")}; font-weight: 600">{stamps[period - 1]}</span>:
-                                    </span>
-                                    <span style='font-size: 18px; font-weight: 900; color: {THEME_MANAGER.process_stylesheet("{text}")};'>{subject.name.full()}</span>
-                                </span>
-                                <br>
-                            """
-                        )
+                    periods_data = []
+                    
+                    for i, s in enumerate(cls.timetable.table[day]):
+                        if s.id == subject.id:
+                            if not i or cls.timetable.table[day][i - 1].id != subject.id:
+                                periods_data.append([i])
+                            else:
+                                periods_data[-1].append(i)
+                    
+                    for rows in periods_data:
+                        widg = BaseWidget()
+                        widg.setMinimumWidth(250)
+                        widg.setContentsMargins(15, 15, 15, 15)
+                        widg.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
+                        widg.setProperty("class", "TeacherTimetableStatEntry")
+                        widg.enableCursorPointing()
+                        
+                        top_widget = BaseWidget(QHBoxLayout)
+                        top_widget.setProperty("class", "NoBackground")
+                        top_widget.setContentsMargins(0, 0, 0, 0)
+                        
+                        top_widget.addWidget(QLabel(f"<span style='font-weight: 600; font-size: 12px'>{day}</span>"), alignment=Qt.AlignmentFlag.AlignLeft)
+                        top_widget.addWidget(QLabel(f"<span style='font-weight: 600; font-size: 15px'>{cls.level.name.full()} {cls.name}</span>"), alignment=Qt.AlignmentFlag.AlignCenter)
+                        top_widget.addWidget(QLabel(f"<span style='font-weight: 600; font-size: 12px'>{stamps[rows[0]].split("-")[0].strip()} - {stamps[rows[-1]].split("-")[1].strip()}</span>"), alignment=Qt.AlignmentFlag.AlignRight)
+                        
+                        central_info = BaseWidget()
+                        central_info.setProperty("class", "NoBackground")
+                        central_info.setContentsMargins(0, 0, 0, 0)
+                        central_info.setSpacing(0)
+                        
+                        central_info.addWidget(QLabel(f"<span style='font-weight: 800; font-size: 50px'>{"<br>".join(wrapify_text(subject.cls_name(), 13))}</span>"))
+                        central_info.addWidget(QLabel(f"<span style='font-size: 20px'>{"<br>".join(wrapify_text(" ● ".join([f"{positionify(r + 1)} Period" for r in rows]), 30))}</span>"))
+                        
+                        widg.addWidget(top_widget)
+                        widg.addWidget(central_info)
+                        
+                        goto_func = self._make_class_goto_function(cls, day, rows, subject.id)
+                        
+                        widg.clicked.connect(goto_func)
+                        top_widget.clicked.connect(goto_func)
+                        central_info.clicked.connect(goto_func)
+                        
+                        duties_widget.addWidget(widg)
         
-        stats_widget.addWidget(LabeledField("Classes", duties_widget), alignment=Qt.AlignmentFlag.AlignTop, stretch=5)
+        stats_widget.addWidget(LabeledField("Classes", duties_widget, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Minimum), alignment=Qt.AlignmentFlag.AlignTop, stretch=5)
         stats_widget.addWidget(attendance_amt_widget, alignment=Qt.AlignmentFlag.AlignTop, stretch=5)
         
         return stats_widget
@@ -1593,7 +1752,6 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
     
     def delete(self):
         delete_teacher(self.id, self.timetable_editor, self)
-        self.class_attendance_signal.disconnect(self.add_teacher_class_attendance)
         
         return super().delete()
 
@@ -1641,7 +1799,7 @@ class PrefectsSettingEntry(StaffSettingEntry[Prefect]):
             lvl_cls_maker.main_area.scroll_to(lvl_cls_maker.main_area.getWidgetRow(editable_option_widget), 100)
             editable_option_widget.start_editing()
         
-        self.class_info_label = self.get_link(None, lambda: self.goto_parent_settings("class levels", self.entry.cls.level.id, f5) if self.entry.cls else None)
+        self.class_info_label = self.get_link(None, lambda: self.goto_entry_settings("class levels", self.entry.cls.level.id, f5) if self.entry.cls else None)
         
         def pf2():
             post_entry = post_editor.main_widget.get(self.entry.post_id)
@@ -2263,10 +2421,16 @@ class StaffMainWidget(BaseSettingWidget[Teacher | Prefect]):
         
         time_settings_widget = BaseWidget(QHBoxLayout)
         
-        time_settings_widget.addWidget(LabeledField("Teacher Attendance Time Settings", self.get_timing_settings(SCHOOL.attendance.teacher_attendance_time_settings)))
-        time_settings_widget.addWidget(LabeledField("Prefect Attendance Time Settings", self.get_timing_settings(SCHOOL.attendance.prefect_attendance_time_settings)))
+        t_attendance_widget = BaseWidget(QHBoxLayout)
+        t_attendance_widget.addWidget(LabeledField("School Attendance", self.get_timing_settings(SCHOOL.attendance.teacher_attendance_time_settings)))
+        t_attendance_widget.addWidget(LabeledField("Class Attendance", self.get_timing_settings(SCHOOL.attendance.teacher_class_attendance_time_settings, cin=False, cout=False)))
+        
+        time_settings_widget.addWidget(LabeledField("Teacher Attendance Time Settings", t_attendance_widget, height_policy=QSizePolicy.Policy.Maximum), stretch=7)
+        time_settings_widget.addWidget(LabeledField("Prefect Attendance Time Settings", self.get_timing_settings(SCHOOL.attendance.prefect_attendance_time_settings)), stretch=3)
         
         self.central_widget.insertWidget(0, time_settings_widget)
+        
+        self.class_attendance_signal.connect(self.route_class_attendance_func)
         
         self.comm_system: BaseCommSystem = self._window.comm_system
         self.comm_system.set_data_point("TC-ATT", self.class_attendance_signal)
@@ -2343,7 +2507,7 @@ class StaffMainWidget(BaseSettingWidget[Teacher | Prefect]):
         match button_index:
             case 0:
                 widget_type = TeachersSettingEntry
-                params = self.timetable_editor, self.attendance_manager, self.class_attendance_signal
+                params = self.timetable_editor, self.attendance_manager
             case 1:
                 widget_type = PrefectsSettingEntry
                 params = self.attendance_manager, self.post_editor
@@ -2351,6 +2515,14 @@ class StaffMainWidget(BaseSettingWidget[Teacher | Prefect]):
         assert widget_type is not None and params is not None, f"Invalid button index: {button_index}"
         
         return widget_type, params
+    
+    def route_class_attendance_func(self, args: tuple[str, str]):
+        iud, cls_level_id, cls_id, period_str = args
+        
+        for t_id, teacher in SCHOOL.teachers.items():
+            if iud == teacher.IUD:
+                self.widgets[t_id].add_class_attendance(Period.from_time_str(period_str.strip()) if period_str.strip() else Period.from_time_str(time.ctime()), SCHOOL.class_levels[cls_level_id].classes[cls_id])
+                break
         
     def add(self, entry = None, index = None, focus = None, button_index = None, id=None):
         final_entry = super().add(entry, index, focus, button_index, id)
@@ -2366,8 +2538,14 @@ class StaffMainWidget(BaseSettingWidget[Teacher | Prefect]):
         if focus or index is not None:
             self.window().saved_state_changed.emit(True)
     
-    def get_timing_settings(self, staff_attendance_time_settings: StaffAttendanceTimeSettings):
+    def get_timing_settings(self, staff_attendance_time_settings: StaffAttendanceTimeSettings, **kwargs):
         _init = True
+        
+        cin = kwargs.get("cin", True)
+        cout = kwargs.get("cout", True)
+        cin_interval = kwargs.get("cin_interval", True)
+        cout_interval = kwargs.get("cout_interval", True)
+        timeline = kwargs.get("timeline", True)
         
         main_widget = BaseWidget(QHBoxLayout)
         main_widget.setContentsMargins(0, 5, 0, 0)
@@ -2461,30 +2639,38 @@ class StaffMainWidget(BaseSettingWidget[Teacher | Prefect]):
         time_widget = BaseWidget()
         time_widget.setSpacing(10) ; time_widget.setContentsMargins(0, 0, 0, 0)
         
-        cit_editor = QTimeEdit(QTime(staff_attendance_time_settings.check_in_time.hour, staff_attendance_time_settings.check_in_time.minute))
-        cit_editor.timeChanged.connect(_make_ct_changed_func(staff_attendance_time_settings.check_in_time))
-        cot_editor = QTimeEdit(QTime(staff_attendance_time_settings.check_out_time.hour, staff_attendance_time_settings.check_out_time.minute))
-        cot_editor.timeChanged.connect(_make_ct_changed_func(staff_attendance_time_settings.check_out_time))
+        if cin:
+            cit_editor = QTimeEdit(QTime(staff_attendance_time_settings.check_in_time.hour, staff_attendance_time_settings.check_in_time.minute))
+            cit_editor.timeChanged.connect(_make_ct_changed_func(staff_attendance_time_settings.check_in_time))
+        if cout:
+            cot_editor = QTimeEdit(QTime(staff_attendance_time_settings.check_out_time.hour, staff_attendance_time_settings.check_out_time.minute))
+            cot_editor.timeChanged.connect(_make_ct_changed_func(staff_attendance_time_settings.check_out_time))
         
-        time_widget.addWidget(LabeledWidget("<span style='font-size: 12px;'>C-In Time</span>", cit_editor))
-        time_widget.addWidget(LabeledWidget("<span style='font-size: 12px;'>C-Out Time</span>", cot_editor))
+        if cin:
+            time_widget.addWidget(LabeledWidget("<span style='font-size: 12px;'>C-In Time</span>", cit_editor))
+        if cout:
+            time_widget.addWidget(LabeledWidget("<span style='font-size: 12px;'>C-Out Time</span>", cot_editor))
         # -------------------------------------------------------------------------------------------------------------------------------------------------
         time_border_widget = BaseWidget()
         time_border_widget.setSpacing(10) ; time_border_widget.setContentsMargins(0, 0, 0, 0)
         
         citsi_sb = QSpinBox()
         citsi_sb.setSuffix("min")
-        citsi_sb.setValue(staff_attendance_time_settings.check_in_border_interval_minutes)
-        citsi_sb.setRange(0, 60 * 6)
+        if cin_interval:
+            citsi_sb.setValue(staff_attendance_time_settings.check_in_border_interval_minutes)
+            citsi_sb.setRange(0, 60 * 6)
         citsi_sb.valueChanged.connect(cibm_changed_func)
         cotsi_sb = QSpinBox()
         cotsi_sb.setSuffix("min")
-        cotsi_sb.setValue(staff_attendance_time_settings.check_out_border_interval_minutes)
-        cotsi_sb.setRange(0, 60 * 6)
+        if cout_interval:
+            cotsi_sb.setValue(staff_attendance_time_settings.check_out_border_interval_minutes)
+            cotsi_sb.setRange(0, 60 * 6)
         cotsi_sb.valueChanged.connect(cobm_changed_func)
         
-        time_border_widget.addWidget(LabeledWidget("<span style='font-size: 12px;'>C-In Window</span>", citsi_sb))
-        time_border_widget.addWidget(LabeledWidget("<span style='font-size: 12px;'>C-Out Window</span>", cotsi_sb))
+        if cin_interval:
+            time_border_widget.addWidget(LabeledWidget("<span style='font-size: 12px;'>C-In Window</span>", citsi_sb))
+        if cout_interval:
+            time_border_widget.addWidget(LabeledWidget("<span style='font-size: 12px;'>C-Out Window</span>", cotsi_sb))
         # -------------------------------------------------------------------------------------------------------------------------------------------------
         timeline_editing_widget = BaseWidget()
         timeline_editing_widget.setProperty("class", "SpecialBG2")
@@ -2499,19 +2685,22 @@ class StaffMainWidget(BaseSettingWidget[Teacher | Prefect]):
         add_timeline_pb = QPushButton("Add Timeline")
         add_timeline_pb.clicked.connect(lambda: add_timeline())
         
-        for timeline_date in staff_attendance_time_settings.timeline_dates:
-            add_timeline(timeline_date)
-        
+        if timeline:
+            for timeline_date in staff_attendance_time_settings.timeline_dates:
+                add_timeline(timeline_date)
+            
         timeline_editing_widget.addWidget(timeline_widget)
         timeline_editing_widget.addWidget(add_timeline_pb, alignment=Qt.AlignmentFlag.AlignRight)
         # -------------------------------------------------------------------------------------------------------------------------------------------------
-        
         main_widget.addStretch()
-        main_widget.addWidget(time_widget)
-        main_widget.addStretch()
-        main_widget.addWidget(time_border_widget)
-        main_widget.addStretch()
-        main_widget.addWidget(IconToolBarOption(title=f"Timelines", content=timeline_editing_widget, default_bg=THEME_MANAGER.process_stylesheet("{pressed__bg3}")))
+        if cin or cout:
+            main_widget.addWidget(time_widget)
+            main_widget.addStretch()
+        if cin_interval or cout_interval:
+            main_widget.addWidget(time_border_widget)
+            main_widget.addStretch()
+        if timeline:
+            main_widget.addWidget(IconToolBarOption(title=f"Timelines", content=timeline_editing_widget, default_bg=THEME_MANAGER.process_stylesheet("{pressed__bg3}")))
         main_widget.addStretch()
         
         _init = False

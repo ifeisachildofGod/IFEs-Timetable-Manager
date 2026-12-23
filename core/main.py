@@ -379,7 +379,7 @@ class Prefect(Staff):
 @dataclass
 class Teacher(Staff):
     subjects: dict[ID, Subject]
-    class_attendance: list[tuple[AttendanceEntry, Class, int]]
+    class_attendance: list[tuple[AttendanceEntry, Class, int, int]]
     
     def template(self, school):
         subject_ids: list[ID] = list(school.subjects)
@@ -412,6 +412,14 @@ class Class:
         
         self.locked_subjects: dict[tuple[str, int], ID] = {}
         self.timetable = Timetable(self, self.SCHOOL.class_levels, self.SCHOOL.gen_data)
+    
+    def lock_subject(self, subject: Subject, day: str, period: int):
+        self.locked_subjects[(day, period)] = subject.id
+    
+    def unlock_subject(self, subject: Subject, day: str, period: int):
+        assert self.locked_subjects[(day, period)] == subject.id
+        
+        self.locked_subjects.pop((day, period))
     
     def delete_subject(self, id: ID):
         self.subjects.pop(id)

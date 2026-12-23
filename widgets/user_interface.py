@@ -380,7 +380,7 @@ class WidgetDropdown[_T](BaseWidget):
         
         self.header = BaseWidget(QHBoxLayout)
         self.header.setProperty("class", "DPC_Header")
-        self.header.setFixedHeight(50)
+        self.header.setFixedHeight(80)
         self.header.setContentsMargins(12, 0, 12, 0)
         self.header.clicked.connect(self.toogle)
         self.header.middle_clicked.connect(self.inner_toogle)
@@ -609,7 +609,7 @@ class IconToolBarOption(BaseWidget):
         self.HOVER_STYLESHEET = THEME_MANAGER.process_stylesheet(
             """
                 QWidget.IconToolBarOption:hover {{
-                    background-color: {hover__bg3}
+                    background-color: {hover__bg1}
                 }}
             """
         )

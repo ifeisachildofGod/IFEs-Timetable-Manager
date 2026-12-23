@@ -10,6 +10,21 @@ from theme import THEME_MANAGER
 from .user_interface import *
 
 
+class CustomTimetableMenu(QMenu):
+    def mousePressEvent(self, a0):
+        action = self.actionAt(a0.pos())
+        
+        if action:
+            data = {}
+            
+            data["left-button"] = a0.button() == Qt.MouseButton.LeftButton
+            data["middle-button"] = a0.button() == Qt.MouseButton.MiddleButton
+            data["right-button"] = a0.button() == Qt.MouseButton.RightButton
+            
+            action.setData(data)
+        
+        super().mousePressEvent(a0)
+
 class UnMouseableOverlay(BaseWidget):
     def __init__(self, parent: BaseWidget, editor: "SchoolTimetableEditor"):
         super().__init__(parent=parent)
@@ -168,48 +183,10 @@ class ClashDisplayDialog(BaseDialogWidget):
         self.classes_widgets: dict[ID, dict[ID, dict[str, LabeledField]]] = {}
     
     def make_go_to_clash(self, cls: Class, day: str, row: int, subject_id: ID):
-        def func3():
-            def reset():
-                item.setBackground(prev_background)
-                self.editor.settings_widget.clash_overlay.rects.remove(rect_data)
-                self.editor.settings_widget.island_overlay.rects.remove(rect_data)
-                
-                self.editor.update()
-            
-            color = QColor(THEME_MANAGER.process_stylesheet("{fg2}"))
-            
-            ttbl = self.editor.timetable_widgets[cls.level.id][cls.id]
-            ttbl_wrapper_widget = self.editor.classes_widget[cls.level.id][1][cls.id]
-            
-            self.editor.scroll_widget.scroll_to(ttbl_wrapper_widget, 100)
-            
-            item = ttbl.item(row, cls.level.weekdays.index(day))
-            
-            prev_background = item.background()
-            item.setSelected(True)
-            
-            rect_data = cls, day, row, color, cls.subjects[subject_id]
-            
-            item.setBackground(color)
-            self.editor.settings_widget.clash_overlay.rects.append(rect_data)
-            self.editor.settings_widget.island_overlay.rects.append(rect_data)
-            
-            QTimer.singleShot(2500, reset)
-        
-        def func2():
-            cls_lvl_widget = self.editor.classes_widget[cls.level.id][0]
-            
-            if not cls_lvl_widget.widget.isVisible():
-                cls_lvl_widget.toogle()
-                
-                QTimer.singleShot(100, func3)
-            else:
-                func3()
-        
         def func():
             self.close()
             
-            QTimer.singleShot(100, func2)
+            QTimer.singleShot(100, self.editor.goto_timetable_items(cls, [(day, row)], subject_id))
         
         return func
     
@@ -667,23 +644,91 @@ class GeneralDOTW_Editor(BaseDayOfTheWeekEditor):
 
 class ExtraSubjectDraggableLabel(QLabel):
     clicked = pySignal(QMouseEvent)
+    right_clicked = pySignal(QMouseEvent)
+    middle_clicked = pySignal(QMouseEvent)
     
-    def __init__(self, subject: Subject | CombinedSubject, cls: Class):
+    def __init__(self, parent: BaseScrollWidget, editor: "SchoolTimetableEditor", subject: Subject | CombinedSubject, cls: Class):
         super().__init__(subject.name.full())
         
+        self._parent = parent
+        self.editor = editor
         self.subject = subject
         self.cls = cls
         
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setProperty("class", 'RemSubjectItem')
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         
         self.update_info()
         
         self.setFixedSize(150, 40)
+        
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self.show_context_menu)
     
-    def mousePressEvent(self, event: QMouseEvent):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.clicked.emit(event)
+    def mousePressEvent(self, ev):
+        if ev.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit(ev)
+        elif ev.button() == Qt.MouseButton.RightButton:
+            self.right_clicked.emit(ev)
+        elif ev.button() == Qt.MouseButton.MiddleButton:
+            self.middle_clicked.emit(ev)
+        
+        super().mousePressEvent(ev)
+    
+    def show_context_menu(self):
+        menu = CustomTimetableMenu(self)
+        
+        goto_teacher_action = goto_teacher_actions = None
+        
+        goto_subject_action = menu.addAction("Go to Subject")
+        
+        if isinstance(self.subject, Subject):
+            goto_teacher_action = menu.addAction("Go to Teacher")
+        elif isinstance(self.subject, CombinedSubject):
+            sub_subjects_menu = CustomTimetableMenu("Go to Child-Subject")
+            goto_subjects_actions = [(s.id, sub_subjects_menu.addAction(s.name.full())) for s in self.subject.subjects if s.teacher]
+            
+            sub_subject_teachers_menu = CustomTimetableMenu("Go to Child-Subject Teachers")
+            goto_teacher_actions = [(s.teacher.id, sub_subject_teachers_menu.addAction(s.name.full())) for s in self.subject.subjects if s.teacher]
+            
+            menu.addMenu(sub_subjects_menu)
+            menu.addMenu(sub_subject_teachers_menu)
+        
+        action = menu.exec(self._parent.mapToGlobal(self.pos() + QPoint(int(self.rect().width() * 0.5), int(self.rect().height() * 0.75))))
+        
+        if action:
+            data = action.data()
+            
+            if action == goto_subject_action:
+                if data["left-button"]:
+                    self.editor.subjects_widget.goto_entry(self.subject.id)
+                elif data["middle-button"]:
+                    self.editor.subjects_widget.goto_entry_settings(self.subject.id)
+            elif goto_teacher_action and action == goto_teacher_action:
+                if data["left-button"]:
+                    self.editor.staff_widget.goto_entry(self.subject.teacher.id)
+                elif data["middle-button"]:
+                    self.editor.staff_widget.goto_entry_settings(self.subject.teacher.id)
+            elif isinstance(self.subject, CombinedSubject):
+                for s_id, sub_action in goto_subjects_actions:
+                    if action == sub_action:
+                        if data["left-button"]:
+                            self.editor.subjects_widget.goto_entry(s_id)
+                        elif data["middle-button"]:
+                            self.editor.subjects_widget.goto_entry_settings(s_id)
+                        
+                        break
+                
+                for t_id, sub_action in goto_teacher_actions:
+                    if action == sub_action:
+                        if data["left-button"]:
+                            self.editor.staff_widget.goto_entry(t_id)
+                        elif data["middle-button"]:
+                            self.editor.staff_widget.goto_entry_settings(t_id)
+                        
+                        break
+    
     
     def update_info(self):
         if isinstance(self.subject, Subject):
@@ -1377,7 +1422,7 @@ class ClassTimetable(QTableWidget):
         super().dragLeaveEvent(event)
     
     def addRemainder(self, subject: Subject | CombinedSubject, index: int | None = None, visual_only: bool = False):
-        remainder_label = ExtraSubjectDraggableLabel(subject, self.cls)
+        remainder_label = ExtraSubjectDraggableLabel(self.remainder_widget, self.editor, subject, self.cls)
         remainder_label.clicked.connect(self.editor.make_ds_func(remainder_label))
         
         if index is not None:
@@ -1640,44 +1685,89 @@ class ClassTimetable(QTableWidget):
         item = self.itemAt(pos)
         
         if item and isinstance(item, TimetableItem) and not item.free_period and not item.break_time:
-            menu = QMenu(self)
+            menu = CustomTimetableMenu(self)
             
             lock_period_action = -1
             unlock_period_action = -1
             
-            delete_action = menu.addAction("Delete")
+            delete_action = unlock_and_delete_action = goto_teacher_action = goto_teacher_actions = None
+            
             if item.locked:
-                unlock_period_action = menu.addAction("Unlock Period")
+                unlock_and_delete_action = menu.addAction("Unlock and Delete")
+                unlock_period_action = menu.addAction("Unlock")
             else:
-                lock_period_action = menu.addAction("Lock Period")
+                delete_action = menu.addAction("Delete")
+                lock_period_action = menu.addAction("Lock")
             goto_subject_action = menu.addAction("Go to Subject")
-            goto_teacher_action = menu.addAction("Go to Teacher")
+            
+            if isinstance(item.subject, Subject):
+                goto_teacher_action = menu.addAction("Go to Teacher")
+            elif isinstance(item.subject, CombinedSubject):
+                sub_subjects_menu = CustomTimetableMenu("Go to Child-Subject")
+                goto_subjects_actions = [(s.id, sub_subjects_menu.addAction(s.name.full())) for s in item.subject.subjects if s.teacher]
+                
+                sub_subject_teachers_menu = CustomTimetableMenu("Go to Child-Subject Teachers")
+                goto_teacher_actions = [(s.teacher.id, sub_subject_teachers_menu.addAction(s.name.full())) for s in item.subject.subjects if s.teacher]
+                
+                menu.addMenu(sub_subjects_menu)
+                menu.addMenu(sub_subject_teachers_menu)
             
             action = menu.exec(self.viewport().mapToGlobal(pos))
             
-            # TODO: Add warning to the delete action for when
-            #       the action is activated when the subject is locked
-            if action == delete_action and not item.locked:
-                row = self.row(item)
-                column = self.column(item)
+            if action:
+                row = item.row()
+                column = item.column()
+                data = action.data()
                 
-                self.removeSubjectFromTimetable(row, column)
-                
-                self.window().saved_state_changed.emit(True)
-            elif action == lock_period_action:
-                item.set_locked_state(True)
-                self.cls.locked_subjects[(self.cls.level.weekdays[item.column()], item.row() + 1)] = item.subject.id
-                
-                self.window().saved_state_changed.emit(True)
-            elif action == unlock_period_action:
-                item.set_locked_state(False)
-                self.cls.locked_subjects.pop((self.cls.level.weekdays[item.column()], item.row() + 1))
-                
-                self.window().saved_state_changed.emit(True)
-            elif action == goto_subject_action:
-                pass
-            elif action == goto_teacher_action:
-                pass
+                if delete_action and action == delete_action:
+                    self.removeSubjectFromTimetable(row, column)
+                    
+                    self.window().saved_state_changed.emit(True)
+                elif unlock_and_delete_action and action == unlock_and_delete_action:
+                    item.set_locked_state(True)
+                    self.cls.unlock_subject(item.subject, self.cls.level.weekdays[column], row + 1)
+                    
+                    self.removeSubjectFromTimetable(row, column)
+                    
+                    self.window().saved_state_changed.emit(True)
+                elif action == lock_period_action:
+                    item.set_locked_state(True)
+                    self.cls.lock_subject(item.subject, self.cls.level.weekdays[column], row + 1)
+                    
+                    self.window().saved_state_changed.emit(True)
+                elif action == unlock_period_action:
+                    item.set_locked_state(False)
+                    self.cls.unlock_subject(item.subject, self.cls.level.weekdays[column], row + 1)
+                    
+                    self.window().saved_state_changed.emit(True)
+                elif action == goto_subject_action:
+                    if data["left-button"]:
+                        self.editor.subjects_widget.goto_entry(item.subject.id)
+                    elif data["middle-button"]:
+                        self.editor.subjects_widget.goto_entry_settings(item.subject.id)
+                elif goto_teacher_action and action == goto_teacher_action:
+                    if data["left-button"]:
+                        self.editor.staff_widget.goto_entry(item.subject.teacher.id)
+                    elif data["middle-button"]:
+                        self.editor.staff_widget.goto_entry_settings(item.subject.teacher.id)
+                elif isinstance(item.subject, CombinedSubject):
+                    for s_id, sub_action in goto_subjects_actions:
+                        if action == sub_action:
+                            if data["left-button"]:
+                                self.editor.subjects_widget.goto_entry(s_id)
+                            elif data["middle-button"]:
+                                self.editor.subjects_widget.goto_entry_settings(s_id)
+                            
+                            break
+                    
+                    for t_id, sub_action in goto_teacher_actions:
+                        if action == sub_action:
+                            if data["left-button"]:
+                                self.editor.staff_widget.goto_entry(t_id)
+                            elif data["middle-button"]:
+                                self.editor.staff_widget.goto_entry_settings(t_id)
+                            
+                            break
     
     def change_subject_amount(self, subject_id: ID, amount: int):
         subject = self.cls.subjects[subject_id]
@@ -1745,12 +1835,13 @@ class ClassTimetable(QTableWidget):
 class SchoolTimetableEditor(BaseWidget):
     generation_crashed = pySignal(object, object)
 
-    def __init__(self, option_button: QPushButton, sync: SyncManager):
+    def __init__(self, window: QMainWindow, option_button: QPushButton, sync: SyncManager):
         super().__init__()
-
+        
+        self._window = window
         self.option_button = option_button
         self.sync = sync
-
+        
         self.name = self.option_button.text()
 
         self.setAcceptDrops(True)
@@ -1810,6 +1901,58 @@ class SchoolTimetableEditor(BaseWidget):
         self.addWidget(self.settings_widget)
         self.addWidget(self.scroll_widget)
 
+    def _init_after(self):
+        from .settings import SubjectsMainWidget, StaffMainWidget, ClassLevelsMainWidget
+        
+        self.subjects_widget: SubjectsMainWidget = self._window.subjects_widget
+        self.staff_widget: StaffMainWidget = self._window.staff_widget
+        self.class_level_widget: ClassLevelsMainWidget = self._window.classes_widget
+    
+    def goto_timetable_items(self, cls: Class, highlight_points: list[tuple[str, int]], subject_id: ID):
+        def func2():
+            def reset():
+                for item, bg, rd in highlight_info:
+                    item.setBackground(bg)
+                    
+                    if rd in self.settings_widget.clash_overlay.rects:
+                        self.settings_widget.clash_overlay.rects.remove(rd)
+                    
+                    if rd in self.settings_widget.clash_overlay.rects:
+                        self.settings_widget.island_overlay.rects.remove(rd)
+                    
+                    self.update()
+            
+            color = QColor(THEME_MANAGER.process_stylesheet("{fg2}"))
+            
+            ttbl = self.timetable_widgets[cls.level.id][cls.id]
+            ttbl_wrapper_widget = self.classes_widget[cls.level.id][1][cls.id]
+            
+            self.scroll_widget.scroll_to(ttbl_wrapper_widget, 100)
+            
+            highlight_info = []
+            
+            for day, row in highlight_points:
+                item = ttbl.item(row, cls.level.weekdays.index(day))
+                
+                highlight_info.append((item, item.background(), (cls, day, row, color, cls.subjects[subject_id])))
+                
+                item.setSelected(True)
+                item.setBackground(color)
+                
+                self.settings_widget.clash_overlay.rects.append(highlight_info[-1][1])
+                self.settings_widget.island_overlay.rects.append(highlight_info[-1][1])
+            
+            QTimer.singleShot(2500, reset)
+        
+        cls_lvl_widget = self.classes_widget[cls.level.id][0]
+        
+        if not cls_lvl_widget.widget.isVisible():
+            cls_lvl_widget.toogle()
+            
+            QTimer.singleShot(100, func2)
+        else:
+            func2()
+    
     # ------------------------------------------------------------------
     # Generation thread management
     # ------------------------------------------------------------------
@@ -1915,7 +2058,7 @@ class SchoolTimetableEditor(BaseWidget):
     # ------------------------------------------------------------------
     # General helpers
     # ------------------------------------------------------------------
-
+    
     def is_yes_msg_box(self, title: str, content: str):
         return QMessageBox.StandardButton.Yes == QMessageBox.warning(
             self,
@@ -2396,7 +2539,22 @@ class SchoolTimetableEditor(BaseWidget):
     # ------------------------------------------------------------------
     # Add timetable level
     # ------------------------------------------------------------------
-
+    
+    def get_dp_title(self, id: ID):
+        label = QLabel(None)
+        
+        parent_link = SVG_Link("src/images/svg/square-arrow-up-right-exit.svg", THEME_MANAGER.pallete_get("fg3"), THEME_MANAGER.pallete_get("fg1"))
+        parent_link.clicked.connect(lambda: self.class_level_widget.goto_entry(id))
+        parent_link.middle_clicked.connect(lambda: self.class_level_widget.goto_entry_settings(id))
+        
+        widget = BaseWidget(QHBoxLayout)
+        widget.setProperty("class", "NoBackground")
+        
+        widget.addWidget(label)
+        widget.addWidget(parent_link)
+        
+        return widget, label
+    
     def add_timetable_level(self, cls_level: ClassLevel):
         level_id = cls_level.id
 
@@ -2411,13 +2569,15 @@ class SchoolTimetableEditor(BaseWidget):
         self.timetable_widgets[level_id] = {}
 
         body_widget = BaseWidget()
-
-        level_widget = WidgetDropdown(None, body_widget)
+        
+        w, label = self.get_dp_title(level_id)
+        
+        level_widget = WidgetDropdown(w, body_widget)
         level_widget.toogle()
-
+        
         self.ttbl_day_trackers[level_id] = {}
 
-        self.label_data[level_id] = level_widget.title_widget
+        self.label_data[level_id] = label
 
         self.classes_widget[level_id] = (
             level_widget,
@@ -2568,10 +2728,12 @@ class SchoolTimetableEditor(BaseWidget):
         class_header = BaseWidget(QHBoxLayout)
         class_header.setProperty("class", "NoBackground")
         class_header.setContentsMargins(0, 0, 0, 0)
-
-        class_name_label = QLabel()
-        class_name_label.setProperty("class", "Title")
-
+        
+        class_name_label = CustomLabel()
+        class_name_label.setProperty("class", "Link2 Title")
+        class_name_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        class_name_label.clicked.connect(lambda: singleShotDaisyChain(lambda: self.class_level_widget.goto_entry(level_id), lambda: self.class_level_widget.widgets[level_id].sub_class_list.get(cls_id).click()))
+        
         self.label_data[cls_id] = class_name_label
 
         class_header.addWidget(class_name_label)

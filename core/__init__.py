@@ -24,6 +24,7 @@ class AttendanceDevice(Enum):
 class AppData:
     prefect_attendance_time_settings: StaffAttendanceTimeSettings
     teacher_attendance_time_settings: StaffAttendanceTimeSettings
+    teacher_class_attendance_time_settings: StaffAttendanceTimeSettings
     
     attendance_data: list[AttendanceEntry]
     
@@ -165,6 +166,18 @@ class School:
                 check_out_time = Time(15, 0, 0),
                 check_in_border_interval_minutes = 60,
                 check_out_border_interval_minutes = 60,
+                timeline_dates = [
+                    (
+                        Period(time=Time(0, 0, 0), day="Thursday", date=1, month="January", year=2026),
+                        Period(time=Time(0, 0, 0), day="Thursday", date=31, month="December", year=2026)
+                    )
+                ]
+            ),
+            teacher_class_attendance_time_settings = StaffAttendanceTimeSettings(
+                check_in_time = None,
+                check_out_time = None,
+                check_in_border_interval_minutes = 10,
+                check_out_border_interval_minutes = 10,
                 timeline_dates = [
                     (
                         Period(time=Time(0, 0, 0), day="Thursday", date=1, month="January", year=2026),
@@ -396,5 +409,7 @@ def NEW_CLASS_ID(class_level_id: ID):
 
 
 SCHOOL = School()
+LOADED_SCHOOL = School()
+
 GLOBAL_VARS = GlobalVariables()
 

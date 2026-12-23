@@ -55,6 +55,8 @@ class Window(QMainWindow):
     def __init__(self, arguments: list[str], cmd_listener: Optional[CmdListener] = None):
         super().__init__()
         
+        self.__init = True
+        
         if cmd_listener:
             cmd_listener.command_recieved.connect(self.handle_cmd)
             cmd_listener.listener_killed.connect(self.close)
@@ -107,8 +109,6 @@ class Window(QMainWindow):
         menu_bar = self.create_menu_bar()
         
         # Get saved data
-        self.LOADED_SCHOOL = None
-        
         self._init_save_data()
 
         def is_valid_image(path: str) -> bool:
@@ -157,11 +157,13 @@ class Window(QMainWindow):
         self.page_tracker = [subjects_btn]
         
         self.attendance_manager = AttendanceManager(self, attendance_btn, self.sync)
-        self.timetable_widget = SchoolTimetableEditor(timetable_btn, self.sync)
+        self.timetable_widget = SchoolTimetableEditor(self, timetable_btn, self.sync)
         
         self.subjects_widget = SubjectsMainWidget(self, self.timetable_widget, self.attendance_manager, self.page_tracker, subjects_btn, self.sync)
         self.staff_widget = StaffMainWidget(self, self.timetable_widget, self.attendance_manager, self.page_tracker, staff_btn, self.sync)
         self.classes_widget = ClassLevelsMainWidget(self, self.timetable_widget, self.page_tracker, class_levels_btn, self.sync)
+        
+        self.timetable_widget._init_after()
         
         self.attendance_manager.search_state_changed.connect(lambda v: self.title_bar.search_bar.setDisabled(not v))
         self.attendance_manager.search_state_changed.connect(lambda v: self.title_bar.search_bar.setPrompt(f"Search {v}") if v else self.title_bar.search_bar.setPrompt(None))
@@ -286,6 +288,20 @@ class Window(QMainWindow):
             self.status_bar.addMessage(status_list[status_index], "SyncStatusChanged", msg)
         
         self.sync.sync_status_changed.connect(sync_status_changed_func)
+        
+        shortcut1 = QShortcut(QKeySequence("a"), self)
+        shortcut1.setContext(Qt.ShortcutContext.ApplicationShortcut)
+        shortcut1.activated.connect(lambda: self.staff_widget.class_attendance_signal.emit(["6999BDB2", "11132021232", "1213039292", "Mon Dec 14 08:19:00 2026"]))
+        
+        shortcut2 = QShortcut(QKeySequence("b"), self)
+        shortcut2.setContext(Qt.ShortcutContext.ApplicationShortcut)
+        shortcut2.activated.connect(lambda: self.staff_widget.class_attendance_signal.emit(["6999BDB2", "11132021232", "1213039292", "Mon Dec 14 08:40:00 2026"]))
+        
+        shortcut3 = QShortcut(QKeySequence("d"), self)
+        shortcut3.setContext(Qt.ShortcutContext.ApplicationShortcut)
+        shortcut3.activated.connect(lambda: self.staff_widget.class_attendance_signal.emit(["6999BDB2", "11132021232", "1213039292", "Mon Dec 14 09:25:00 2026"]))
+        
+        self.__init = False
     
     def _sync_reload(self, changes: list[dict]):
         for change in changes:
@@ -384,10 +400,12 @@ class Window(QMainWindow):
         self.saved = True
         
         if self.file.path is not None:
-            self.LOADED_SCHOOL = self.load()
+            load_value = self.load()
             
-            if self.LOADED_SCHOOL is not None:
-                SCHOOL.set(self.LOADED_SCHOOL)
+            if load_value is not None:
+                LOADED_SCHOOL.__dict__.update(load_value.__dict__)
+                
+                SCHOOL.set(LOADED_SCHOOL)
                 self.saved_callback()
         else:
             self.setWindowTitle(TITLE)
@@ -434,7 +452,7 @@ class Window(QMainWindow):
             self.connection_screen.exec()
     
     def add_page_trace(self, button: BaseWidget | QPushButton):
-        if self.is_option_sidebar_focused:
+        if self.is_option_sidebar_focused and (not self.page_tracker or self.page_tracker[-1] != button):
             self.go_focus_index += 1
             
             self.page_tracker[self.go_focus_index:] = []
@@ -461,6 +479,12 @@ class Window(QMainWindow):
             ):
                 func(*args)
     
+    def silent_save(self, school: School):
+        if self.file.path is not None:
+            self.__init = True
+            self.save_callback(self.file.path, school=school)
+            self.__init = False
+    
     def load(self):
         try:
             assert self.file.path
@@ -476,13 +500,13 @@ class Window(QMainWindow):
                     self._open_file_type = TEMPLATE_EXTENSION_TYPE
                 except UnicodeDecodeError:
                     with open(self.file.path, "rb") as file:
-                        data = pickle.load(file)
+                        data: School = pickle.load(file)
                     
                     self._open_file_type = TABLE_EXTENSION_TYPE
             else:
                 if self._open_file_type == TABLE_EXTENSION_TYPE:
                     with open(self.file.path, "rb") as file:
-                        data = pickle.load(file)
+                        data: School = pickle.load(file)
                 elif self._open_file_type == TEMPLATE_EXTENSION_TYPE:
                     with open(self.file.path, "r") as file:
                         data = SCHOOL.from_template(file.read())
@@ -542,7 +566,8 @@ class Window(QMainWindow):
         else:
             raise TypeError(f"Unsupported file type: '{self._open_file_type}'")
         
-        self.saved_state_changed.emit(False)
+        if not self.__init:
+            self.saved_state_changed.emit(False)
     
     def undo(self):
         undo_func = self.focusWidget().__dict__.get("undo")
@@ -718,6 +743,19 @@ class Window(QMainWindow):
     
     def make_option_button_func(self, name: str, index: int, custom_func: Optional[Callable[[str], None]]):
         def func():
+            for i, op_info in enumerate(self.option_buttons):
+                if op_info is not None:
+                    btn, (central_widget, _) = op_info
+                    
+                    btn.setChecked(i == index)
+
+                    if i == index and isinstance(central_widget, BaseSettingWidget):
+                        for widget in central_widget.widgets.values():
+                            if widget.settings_screen:
+                                widget.settings_screen.go_back()
+
+                                break
+            
             if self.display_index != index:
                 if self.display_index != -1:
                     self.add_page_trace(self.option_buttons[index][0])
@@ -734,19 +772,6 @@ class Window(QMainWindow):
                 widget.setFocus()
                 
                 self.display_index = index
-            
-            for i, op_info in enumerate(self.option_buttons):
-                if op_info is not None:
-                    btn, (central_widget, _) = op_info
-                    
-                    btn.setChecked(i == index)
-
-                    if i == index and isinstance(central_widget, BaseSettingWidget):
-                        for widget in central_widget.widgets.values():
-                            if widget.settings_screen:
-                                widget.settings_screen.go_back()
-
-                                break
         
         return func
     
