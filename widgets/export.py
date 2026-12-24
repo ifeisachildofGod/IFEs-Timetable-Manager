@@ -523,18 +523,29 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
         
         bottom_widget = self._initBottomWidget()
         
-        def changed_to_timetable(_):
+        def changed_to_timetable():
             self._export_state = "TIMETABLE"
+            
+            for cls_ids in SCHOOL.settings.EXPORT_selected_classes.values():
+                if cls_ids:
+                    self.export_button.setDisabled(False)
+                    
+                    break
+            else:
+                self.export_button.setDisabled(True)
+            
             self.preview_button.setVisible(True)
         
-        def changed_to_attendance(_):
+        def changed_to_attendance():
             self._export_state = "ATTENDANCE"
+            
+            self.export_button.setDisabled(False)
             self.preview_button.setVisible(False)
         
-        central_widget.add("Timetable", timetable_widget, changed_to_timetable)
-        central_widget.add("Attendance", attendance_widget, changed_to_attendance)
+        central_widget.add("Timetable", timetable_widget, lambda _: changed_to_timetable())
+        central_widget.add("Attendance", attendance_widget, lambda _: changed_to_attendance())
         
-        changed_to_timetable(None)
+        changed_to_timetable()
         
         self.addWidget(central_widget)
         self.addWidget(bottom_widget)
@@ -542,7 +553,6 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
         for lvl_id, cls_ids in SCHOOL.settings.EXPORT_selected_classes.items():
             for cls_id in cls_ids:
                 self.select_cb_dict[lvl_id][1][cls_id].click()
-                self.export_button.setDisabled(False)
         
         self.__init = False
     
@@ -806,8 +816,9 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
         ei_widget.addWidget(ei_ps_cb := QCheckBox("Punctuality Score"))
         ei_widget.addWidget(ei_asn_cb := QCheckBox("Attendance Serial Number"))
         ei_widget.addWidget(ei_ipi_cb := QCheckBox("Include Profile Image/Image Path"))
+        ei_widget.addWidget(ei_ica_cb := QCheckBox("Include Class Attendance (Teacher only)"))
         
-        extra_info_cbs = [ei_id_cb, ei_sn_cb, ei_di_cb, ei_ps_cb, ei_asn_cb, ei_ipi_cb]
+        extra_info_cbs = [ei_id_cb, ei_sn_cb, ei_di_cb, ei_ps_cb, ei_asn_cb, ei_ipi_cb, ei_ica_cb]
         
         for i, cb in enumerate(extra_info_cbs):
             cb.setChecked(SCHOOL.settings.EXPORT_attendance_settings.special_booleans[i])
@@ -1315,7 +1326,7 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
                 cls_level = SCHOOL.class_levels[lvl_id]
                 lvl_widget: WidgetDropdown = self.sch_subject_selection_widget.indexWidget(lvl_index)
                 
-                lvl_widget.title_label.setText(cls_level.name.full())
+                lvl_widget.title_widget.setText(cls_level.name.full())
                 
                 cls_ids_copy = cls_cbs.copy()
                 for cls_index, cls_id in enumerate(reversed(cls_ids_copy)):
@@ -1921,7 +1932,7 @@ def get_export_attendance_data(attendance_entries: list[AttendanceEntry]):
     start_window = att_settings.start_limit_period
     end_window = att_settings.end_limit_period
     
-    include_ID, use_abbreviation, duty_information, punctuality_score, attendance_sn, include_img_path = att_settings.special_booleans
+    include_ID, use_abbreviation, duty_information, punctuality_score, attendance_sn, include_img_path, class_attendance_information = att_settings.special_booleans
     
     headers = ["Name" if not use_abbreviation else "Name (Abbreviation)", "Date", "Status"]
     
@@ -1939,6 +1950,9 @@ def get_export_attendance_data(attendance_entries: list[AttendanceEntry]):
     
     if duty_information:
         headers.insert(-1, "Duties")
+    
+    if class_attendance_information:
+        headers.append("Class Attendance")
     
     export_entries = []
     
@@ -2011,6 +2025,31 @@ def get_export_attendance_data(attendance_entries: list[AttendanceEntry]):
                                                 period_category.append(f"{positionify(i + 1)} period")
             
             data.insert(-1, duties)
+        
+        if class_attendance_information:
+            if isinstance(entry.staff, Teacher):
+                class_attendance = ["Class", "Periods", "Scan Times"], [[], [], []]
+                
+                cls_category, periods_category, scan_times_category = class_attendance[1]
+                
+                for att, cls, period_index, period_amt in entry.staff.class_attendance:
+                    periods_text = ", ".join([f"{positionify(period_index + i + 1)} period" for i in range(period_amt)])
+                    periods_text = list(periods_text)
+                    periods_text[periods_text.rfind(", ")] = " and "
+                    periods_text = "".join(periods_text)
+                    
+                    scan_times_text = ", ".join([str(t) for t in [att.time] + (att.extras if att.extras is not None else [])])
+                    scan_times_text = list(scan_times_text)
+                    scan_times_text[scan_times_text.rfind(", ")] = " and "
+                    scan_times_text = "".join(scan_times_text)
+                    
+                    cls_category.append(f"{cls.level.name.full()} {cls.name}")
+                    periods_category.append(periods_text)
+                    scan_times_category.append(scan_times_text)
+            else:
+                class_attendance = "Nil"
+            
+            data.append(class_attendance)
         
         export_entries.append(data)
     

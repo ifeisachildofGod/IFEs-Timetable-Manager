@@ -287,7 +287,7 @@ class AttendanceExportSettings:
     
     export_file_type: str
     
-    special_booleans: tuple[bool, bool, bool, bool, bool, bool]
+    special_booleans: tuple[bool, bool, bool, bool, bool, bool, bool]
 
 @dataclass
 class TextTheme:

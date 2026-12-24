@@ -1448,6 +1448,11 @@ class TeachersSettingEntry(StaffSettingEntry[Teacher]):
                 
                 att_entry.is_check_in = False
                 
+                if att_entry.extras is None:
+                    att_entry.extras = []
+                
+                att_entry.extras.append(period.time)
+                
                 self.entry.class_attendance[i] = info
                 
                 att_info = info

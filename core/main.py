@@ -4,6 +4,7 @@ import random
 import copy
 import importlib
 from dataclasses import dataclass
+from typing import Any
 
 from core.timing_and_timetable import *
 
@@ -79,6 +80,8 @@ class AttendanceEntry[_T]:
     period: Period
     staff: _T
     is_check_in: bool = True
+    
+    extras: Any = None
 
 
 @dataclass

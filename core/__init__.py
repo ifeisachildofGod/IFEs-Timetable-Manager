@@ -145,7 +145,7 @@ class School:
                 1, 1,
                 0, "PNG"
             ),
-            AttendanceExportSettings(None, None, "CSV", [False, False, False, False, False, False]),
+            AttendanceExportSettings(None, None, "CSV", [False, False, False, False, False, False, False]),
             {}, 0, False, False
         )
         self.attendance = AppData(
