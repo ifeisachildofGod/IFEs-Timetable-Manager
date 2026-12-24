@@ -4,16 +4,16 @@ from pathlib import Path
 from matplotlib.cbook import flatten
 from matplotlib.colors import get_named_colors_mapping
 
-from AttendanceApp.base_widgets import BaseDataDisplayWidget
+from attendance.base_widgets import BaseDataDisplayWidget
 from communication import BaseCommSystem
-from AttendanceApp.data_display_widgets import BarWidget, GraphWidget
+from attendance.data_display_widgets import BarWidget, GraphWidget
 from imports import *
 import shutil
 
 from .base import *
 from .settings_options import *
 
-from AttendanceApp import AttendanceManager
+from attendance import AttendanceManager
 
 
 _T = TypeVar("_T")
@@ -248,7 +248,7 @@ class _Staff_CardScanScreen(BaseWidget):
         
         self.just_scanned = False
         
-        scan_img = Image("AttendanceApp/src/images/scan.png", height=330)
+        scan_img = Image("attendance/src/images/scan.png", height=330)
         scan_img.setStyleSheet("margin-bottom: 20px;")
         
         instruction_label = QLabel("Scan RFID card")

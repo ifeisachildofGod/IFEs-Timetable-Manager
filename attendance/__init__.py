@@ -87,7 +87,7 @@ class AttendanceWidget(BaseScrollListWidget):
                 "cs": self.cs_dbg_action_mapping,
             }
             
-            with open("AttendanceApp/src/dbg.txt") as dbg_file:
+            with open("attendance/src/dbg.txt") as dbg_file:
                 mapping_data = dbg_file.read().strip().splitlines()
                 
                 for text in mapping_data:

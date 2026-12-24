@@ -8,7 +8,7 @@ from imports import *
 from widgets import *
 from widgets.settings import SubjectsMainWidget, StaffMainWidget, ClassLevelsMainWidget
 
-from AttendanceApp import AttendanceManager
+from attendance import AttendanceManager
 
 from pathlib import Path
 

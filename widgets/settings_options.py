@@ -5,7 +5,7 @@ from .base import *
 from .timetable import *
 from .user_interface import *
 
-from AttendanceApp import AttendanceManager
+from attendance import AttendanceManager
 
 
 _T = TypeVar("_T")

@@ -1962,7 +1962,8 @@ class SchoolTimetableEditor(BaseWidget):
         task_id: tuple[str, ID],
         function: Callable,
         widgets: list[QWidget],
-        clear_callback: Optional[Callable] = None
+        clear_callback: Optional[Callable] = None,
+        finished_callback: Optional[Callable] = None
     ) -> bool:
 
         if self.class_generator_threads:
@@ -1992,7 +1993,7 @@ class SchoolTimetableEditor(BaseWidget):
         )
 
         thread.finished.connect(
-            self._generation_finished,
+            lambda: self._generation_finished(finished_callback),
             Qt.ConnectionType.QueuedConnection
         )
 
@@ -2000,7 +2001,7 @@ class SchoolTimetableEditor(BaseWidget):
 
         return True
 
-    def _generation_finished(self):
+    def _generation_finished(self, finished_callback: Optional[Callable] = None):
         thread = self.sender()
 
         if not isinstance(thread, Thread):
@@ -2016,7 +2017,10 @@ class SchoolTimetableEditor(BaseWidget):
 
         self.class_generator_threads.pop(task_id, None)
         self._generation_clear_callbacks.pop(task_id, None)
-
+        
+        if finished_callback:
+            finished_callback()
+        
         thread.deleteLater()
 
     def _handle_generation_error(self, thread: Thread, error: Exception):
@@ -2141,12 +2145,15 @@ class SchoolTimetableEditor(BaseWidget):
                 return
 
             _clear()
-
+            
+            self.classes_widget[cls_level.id][0].setDisabled(True)
+            
             self._start_generation(
                 ("level", level_id),
                 _generate,
                 list(self.timetable_widgets[level_id].values()),
-                _clear
+                _clear,
+                lambda: self.classes_widget[cls_level.id][0].setDisabled(False)
             )
 
         def scramble_timetables():
@@ -2167,11 +2174,14 @@ class SchoolTimetableEditor(BaseWidget):
 
             _clear()
 
+            self.classes_widget[cls_level.id][0].setDisabled(True)
+            
             self._start_generation(
                 ("level", level_id),
                 _scramble,
                 list(self.timetable_widgets[level_id].values()),
-                _clear
+                _clear,
+                lambda: self.classes_widget[cls_level.id][0].setDisabled(False)
             )
 
         def clear_timetable():
@@ -2659,12 +2669,15 @@ class SchoolTimetableEditor(BaseWidget):
                 return
 
             timetable.clear_timetable()
-
+            
+            self.classes_widget[level_id][1][cls_id].setDisabled(True)
+            
             self._start_generation(
                 ("class", cls_id),
                 _generate,
                 [timetable],
-                _clear
+                _clear,
+                lambda: self.classes_widget[level_id][1][cls_id].setDisabled(False)
             )
 
         def scramble_timetable():
@@ -2685,11 +2698,14 @@ class SchoolTimetableEditor(BaseWidget):
 
             timetable.clear_timetable()
 
+            self.classes_widget[level_id][1][cls_id].setDisabled(True)
+            
             self._start_generation(
                 ("class", cls_id),
                 _scramble,
                 [timetable],
-                _clear
+                _clear,
+                lambda: self.classes_widget[level_id][1][cls_id].setDisabled(False)
             )
 
         def clear_timetable():
