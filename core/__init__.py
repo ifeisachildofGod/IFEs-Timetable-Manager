@@ -114,6 +114,7 @@ class Settings:
     
     EXPORT_timetable_export_theme: TimetableExportTheme
     EXPORT_attendance_settings: AttendanceExportSettings
+    EXPORT_class_attendance_settings: ClassAttendanceExportSettings
     EXPORT_selected_classes: dict[ID, list[ID]]
     
     ID_index: int
@@ -146,6 +147,7 @@ class School:
                 0, "PNG"
             ),
             AttendanceExportSettings(None, None, "CSV", [False, False, False, False, False, False, False]),
+            ClassAttendanceExportSettings(None, None, "CSV", [False, False, False], []),
             {}, 0, False, False
         )
         self.attendance = AppData(

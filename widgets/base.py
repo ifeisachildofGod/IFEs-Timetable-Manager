@@ -1093,8 +1093,6 @@ class SearchEdit(QFrame):
             self.right_label = QLabel() ; self.main_label.setMinimumHeight(19)
             self.end_label = QLabel() ; self.main_label.setMinimumHeight(15)
             
-            self.metrics = QFontMetrics(self.main_label.font())
-            
             w1 = BaseWidget()
             w1.setContentsMargins(0, 0, 0, 0)
             w1.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Minimum)

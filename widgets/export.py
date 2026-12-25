@@ -508,6 +508,7 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
         ]
         
         self._export_state = None
+        self._a0 = None
         
         central_widget = TabViewWidget()
         central_widget.setSpacing(5)
@@ -516,34 +517,41 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
         self.preview_button = QPushButton("Preview")
         
         timetable_widget = BaseWidget(QHBoxLayout)
-        timetable_widget.addWidget(self._initSideBarWidget(), stretch=25)
+        timetable_widget.addWidget(self._initTimetableClassesSideBarWidget(), stretch=25)
         timetable_widget.addWidget(self._initTimetableSection(), stretch=75)
         
         attendance_widget = self._initAttendanceSection()
+        
+        class_attendance_widget = BaseWidget(QHBoxLayout)
+        class_attendance_widget.addWidget(self._initClassAttendanceSideBarWidget(), stretch=25)
+        class_attendance_widget.addWidget(self._initClassAttendanceSection(), stretch=75)
         
         bottom_widget = self._initBottomWidget()
         
         def changed_to_timetable():
             self._export_state = "TIMETABLE"
+            self._a0 = None
             
-            for cls_ids in SCHOOL.settings.EXPORT_selected_classes.values():
-                if cls_ids:
-                    self.export_button.setDisabled(False)
-                    
-                    break
-            else:
-                self.export_button.setDisabled(True)
-            
+            self.export_button.setDisabled(next((False for cls_ids in SCHOOL.settings.EXPORT_selected_classes.values() if cls_ids), True))
             self.preview_button.setVisible(True)
         
         def changed_to_attendance():
             self._export_state = "ATTENDANCE"
+            self._a0 = "SCHOOL"
             
             self.export_button.setDisabled(False)
             self.preview_button.setVisible(False)
         
+        def changed_to_class_attendance():
+            self._export_state = "ATTENDANCE"
+            self._a0 = "CLASS"
+            
+            self.export_button.setDisabled(not SCHOOL.settings.EXPORT_class_attendance_settings.selected_teachers)
+            self.preview_button.setVisible(False)
+        
         central_widget.add("Timetable", timetable_widget, lambda _: changed_to_timetable())
         central_widget.add("Attendance", attendance_widget, lambda _: changed_to_attendance())
+        central_widget.add("Class Attendance", class_attendance_widget, lambda _: changed_to_class_attendance())
         
         changed_to_timetable()
         
@@ -562,8 +570,12 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
                 export_type = min(1, SCHOOL.settings.EXPORT_timetable_export_theme.export_mode)
                 export_file_type = self.eft_cb.currentText()
             elif self._export_state == "ATTENDANCE":
-                export_type = 0
-                export_file_type = SCHOOL.settings.EXPORT_attendance_settings.export_file_type
+                if self._a0 == "SCHOOL":
+                    export_type = 0
+                    export_file_type = SCHOOL.settings.EXPORT_attendance_settings.export_file_type
+                elif self._a0 == "CLASS":
+                    export_type = 1
+                    export_file_type = SCHOOL.settings.EXPORT_class_attendance_settings.export_file_type
             
             self.file_manager.export(
                 export_type,
@@ -600,20 +612,28 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
         
         return base_widget
     
-    def _initSideBarWidget(self):
+    def _initTimetableClassesSideBarWidget(self):
+        def all_selected(self, state: bool):
+            self._unsaved()
+            
+            for _, cls_cbs in self.select_cb_dict.values():
+                for cls_cb in cls_cbs.values():
+                    if state != cls_cb.isChecked():
+                        cls_cb.click()
+        
         side_bar_widget = BaseWidget()
         side_bar_widget.setProperty("class", "BG3 ExportEditorSideBar BorderedRight BorderedTop")
         
         self.select_cb_dict: dict[ID, tuple[QCheckBox, dict[ID, QCheckBox]]] = {}
         
         self.select_all_cb = QCheckBox()
-        self.select_all_cb.clicked.connect(self._select_sch)
+        self.select_all_cb.clicked.connect(all_selected)
         
         self.sch_subject_selection_widget = BaseScrollWidget()
         self.sch_subject_selection_widget.setFixedHeight(300)
         self.sch_subject_selection_widget.addStretch()
         
-        sch_subject_selection_widget_dp = WidgetDropdown("All Classes", self.sch_subject_selection_widget)
+        sch_subject_selection_widget_dp = WidgetDropdown("<b style='font-size: 20px;'>All Classes</b>", self.sch_subject_selection_widget)
         sch_subject_selection_widget_dp.header.addWidget(self.select_all_cb)
         
         for cls_level in SCHOOL.class_levels.values():
@@ -816,9 +836,8 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
         ei_widget.addWidget(ei_ps_cb := QCheckBox("Punctuality Score"))
         ei_widget.addWidget(ei_asn_cb := QCheckBox("Attendance Serial Number"))
         ei_widget.addWidget(ei_ipi_cb := QCheckBox("Include Profile Image/Image Path"))
-        ei_widget.addWidget(ei_ica_cb := QCheckBox("Include Class Attendance (Teacher only)"))
         
-        extra_info_cbs = [ei_id_cb, ei_sn_cb, ei_di_cb, ei_ps_cb, ei_asn_cb, ei_ipi_cb, ei_ica_cb]
+        extra_info_cbs = [ei_id_cb, ei_sn_cb, ei_di_cb, ei_ps_cb, ei_asn_cb, ei_ipi_cb]
         
         for i, cb in enumerate(extra_info_cbs):
             cb.setChecked(SCHOOL.settings.EXPORT_attendance_settings.special_booleans[i])
@@ -838,17 +857,148 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
         
         return main_widget
     
+    def _initClassAttendanceSideBarWidget(self):
+        def all_selected(state: bool):
+            self._unsaved()
+            
+            for t_cb in self.cls_att_select_cb_dict.values():
+                if state != t_cb.isChecked():
+                    t_cb.click()
+        
+        side_bar_widget = BaseWidget()
+        side_bar_widget.setProperty("class", "BG3 ExportEditorSideBar BorderedRight BorderedTop")
+        
+        self.cls_att_select_cb_dict: dict[ID, tuple[QCheckBox, dict[ID, QCheckBox]]] = {}
+        
+        self.cls_att_select_all_cb = QCheckBox()
+        self.cls_att_select_all_cb.clicked.connect(all_selected)
+        
+        self.teacher_selection_widget: BaseScrollWidget[BaseWidget] = BaseScrollWidget()
+        self.teacher_selection_widget.setFixedHeight(300)
+        self.teacher_selection_widget.addStretch()
+        
+        side_bar_widget.addWidget(teacher_widg_dp := WidgetDropdown("<b style='font-size: 20px;'>All Teachers</b>", self.teacher_selection_widget)) ; teacher_widg_dp.header.addWidget(self.cls_att_select_all_cb)
+        side_bar_widget.addStretch()
+        
+        return side_bar_widget
+    
+    def _initClassAttendanceSection(self):
+        def sp_en_func(state: bool):
+            start_gpe_widget.setDisabled(not state)
+            SCHOOL.settings.EXPORT_class_attendance_settings.start_limit_period = start_gpe_widget.period if state else None
+            
+            if SCHOOL.settings.EXPORT_class_attendance_settings.start_limit_period:
+                end_gpe_widget.min_period = start_gpe_widget.period
+            else:
+                end_gpe_widget.min_period = end_gpe_widget._default_min_period.copy()
+            
+            end_gpe_widget.update_inputs()
+            
+            self._unsaved()
+        
+        def ep_en_func(state: bool):
+            end_gpe_widget.setDisabled(not state)
+            
+            SCHOOL.settings.EXPORT_class_attendance_settings.end_limit_period = end_gpe_widget.period if state else None
+            
+            if SCHOOL.settings.EXPORT_class_attendance_settings.end_limit_period:
+                start_gpe_widget.max_period = end_gpe_widget.period
+            else:
+                start_gpe_widget.max_period = start_gpe_widget._default_max_period.copy()
+            
+            start_gpe_widget.update_inputs()
+            
+            self._unsaved()
+        
+        def attendance_eft_func(file_type: str):
+            SCHOOL.settings.EXPORT_class_attendance_settings.export_file_type = file_type
+            
+            self._unsaved()
+        
+        def make_extra_info_func(index: int):
+            def func(state: bool):
+                SCHOOL.settings.EXPORT_class_attendance_settings.special_booleans[index] = state
+                
+                self._unsaved()
+            
+            return func
+        
+        main_widget = BaseScrollWidget()
+        main_widget.setSpacing(10)
+        main_widget.setProperty("class", "ExportEditorOptionsBG")
+        
+        # --------------------------------------------------------------------------------------------------------------------------------
+        pb_widget = BaseWidget(QHBoxLayout)
+        
+        start_period_widget = BaseWidget()
+        start_point_enabled_cb = QCheckBox("Enabled") ; start_point_enabled_cb.clicked.connect(sp_en_func)
+        start_gpe_widget = GeneralPeriodEditor(self._window, SCHOOL.settings.EXPORT_class_attendance_settings.start_limit_period, max_period=SCHOOL.settings.EXPORT_class_attendance_settings.end_limit_period)
+        start_gpe_widget.periodChanged.connect(lambda: self._unsaved())
+        start_period_widget.addWidget(start_gpe_widget)
+        start_period_widget.addWidget(start_point_enabled_cb)
+        start_period_widget.setProperty("class", "BorderRadiused BG3")
+        
+        end_period_widget = BaseWidget()
+        end_point_enabled_cb = QCheckBox("Enabled") ; end_point_enabled_cb.clicked.connect(ep_en_func)
+        end_gpe_widget = GeneralPeriodEditor(self._window, SCHOOL.settings.EXPORT_class_attendance_settings.end_limit_period, min_period=SCHOOL.settings.EXPORT_class_attendance_settings.start_limit_period)
+        end_gpe_widget.periodChanged.connect(lambda: self._unsaved())
+        end_period_widget.addWidget(end_gpe_widget)
+        end_period_widget.addWidget(end_point_enabled_cb)
+        end_period_widget.setProperty("class", "BorderRadiused BG3")
+        
+        if SCHOOL.settings.EXPORT_class_attendance_settings.start_limit_period:
+            start_point_enabled_cb.click()
+        else:
+            sp_en_func(False)
+        
+        if SCHOOL.settings.EXPORT_class_attendance_settings.end_limit_period:
+            end_point_enabled_cb.click()
+        else:
+            ep_en_func(False)
+        
+        pb_widget.addWidget(wsp := LabeledWidget("Window Start Period", start_period_widget))
+        pb_widget.addWidget(wep := LabeledWidget("Window End Period", end_period_widget))
+        
+        wsp.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
+        wep.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
+        # --------------------------------------------------------------------------------------------------------------------------------
+        ep_widget = BaseWidget()
+        
+        self.attendance_eft_cb = QComboBox()
+        self.attendance_eft_cb.addItems(["CSV", "DOCX", "PDF"])
+        self.attendance_eft_cb.setCurrentText(SCHOOL.settings.EXPORT_class_attendance_settings.export_file_type)
+        self.attendance_eft_cb.currentTextChanged.connect(attendance_eft_func)
+        
+        ei_widget = BaseFlowGridWidget(3)
+        ei_widget.setMinimumHeight(130)
+        ei_widget.setVerticalSpacing(4)
+        ei_widget.addWidget(ei_iibst_cb := QCheckBox("Include In-between Scan-Times"))
+        ei_widget.addWidget(ei_ips_cb := QCheckBox("Include Punctuality Score"))
+        ei_widget.addWidget(ei_uiaf_cb := QCheckBox("Use ID as Filename"))
+        
+        extra_info_cbs = [ei_iibst_cb, ei_ips_cb, ei_uiaf_cb,]
+        
+        for i, cb in enumerate(extra_info_cbs):
+            cb.setChecked(SCHOOL.settings.EXPORT_class_attendance_settings.special_booleans[i])
+            cb.clicked.connect(make_extra_info_func(i))
+        
+        ep_widget.addWidget(LabeledWidget("Export File Type", self.attendance_eft_cb), alignment=Qt.AlignmentFlag.AlignCenter)
+        ep_widget.addWidget(SeparatorLabel("Include Export Information"))
+        ep_widget.addWidget(ei_widget)
+        # --------------------------------------------------------------------------------------------------------------------------------
+        
+        main_widget.addWidget(SeparatorLabel("Period Border"))
+        main_widget.addWidget(pb_widget)
+        main_widget.addWidget(SeparatorLabel("Export Preferences"))
+        main_widget.addWidget(ep_widget)
+        
+        main_widget.addStretch()
+        
+        return main_widget
+    
     def _unsaved(self):
         if not self.__init:
             self._window.saved_state_changed.emit(True)
-    
-    def _select_sch(self, state: bool):
-        self._unsaved()
-        
-        for _, cls_cbs in self.select_cb_dict.values():
-            for cls_cb in cls_cbs.values():
-                if state != cls_cb.isChecked():
-                    cls_cb.click()
     
     def _make_lvl_cb_func(self, level_id: ID):
         def lvl_cb_func(state: bool):
@@ -907,8 +1057,24 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
         
         return cls_cb_func
     
+    def _make_teacher_cb_func(self, teacher_id: ID):
+        def func(state: bool):
+            self._unsaved()
+            
+            selected_teachers = SCHOOL.settings.EXPORT_class_attendance_settings.selected_teachers
+            
+            if state:
+                if teacher_id not in selected_teachers:
+                    selected_teachers.insert(list(self.cls_att_select_cb_dict).index(teacher_id), teacher_id)
+            elif teacher_id in selected_teachers:
+                    selected_teachers.remove(teacher_id)
+            
+            self.export_button.setDisabled(not selected_teachers)
+        
+        return func
+    
     def _initGeometry(self):
-        self.setMinimumSize(900, 550)
+        self.setMinimumSize(1200, 550)
         
         screen_geom = self.screen().geometry()
         
@@ -940,6 +1106,27 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
         elif self.c_rb.isChecked():
             SCHOOL.settings.EXPORT_timetable_export_theme.export_mode = 2
     
+    def _get_teacher_widget(self, teacher: Teacher, index: Optional[int] = None):
+        t_cb = QCheckBox()
+        t_cb.clicked.connect(self._make_teacher_cb_func(teacher.id))
+        
+        if index is None:
+            self.cls_att_select_cb_dict[teacher.id] = t_cb
+        else:
+            tmp = list(self.cls_att_select_cb_dict.items())
+            tmp.insert(index, (teacher.id, t_cb))
+            
+            self.cls_att_select_cb_dict.clear()
+            self.cls_att_select_cb_dict.update(dict(tmp))
+        
+        t_widget = BaseWidget(QHBoxLayout)
+        
+        t_widget.addWidget(QLabel())
+        t_widget.addStretch()
+        t_widget.addWidget(t_cb)
+        
+        return t_widget
+    
     def get_level_widget(self, cls_level: ClassLevel, index: Optional[int] = None):
         lvl_cb = QCheckBox()
         lvl_cb.clicked.connect(self._make_lvl_cb_func(cls_level.id))
@@ -955,7 +1142,7 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
         
         cls_widget = BaseWidget()
         
-        cls_lvl_widget = WidgetDropdown(cls_level.name.full(), cls_widget)
+        cls_lvl_widget = WidgetDropdown(f"<b style='font-size: 20px;'>{cls_level.name.full()}</b>", cls_widget)
         cls_lvl_widget.header.addWidget(lvl_cb)
         
         for cls in cls_level.classes.values():
@@ -978,7 +1165,7 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
         
         c_widget = BaseWidget(QHBoxLayout)
         
-        c_widget.addWidget(QLabel(f"<b>{cls.name}</b>"))
+        c_widget.addWidget(QLabel(f"<span style='font-size: 15px;'>{cls.name}</span>"))
         c_widget.addStretch()
         c_widget.addWidget(cls_cb)
         
@@ -1198,125 +1385,134 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
                     if internal:
                         return _l
             case "ATTENDANCE":
-                file_type = SCHOOL.settings.EXPORT_attendance_settings.export_file_type
-                export_attendance_header, all_export_attendance_data = get_export_attendance_data(SCHOOL.attendance.attendance_data)
+                if self._a0 == "SCHOOL":
+                    file_type = SCHOOL.settings.EXPORT_attendance_settings.export_file_type
+                    attendance_export_data = [(path, get_export_attendance_data(SCHOOL.attendance.attendance_data))]
+                elif self._a0 == "CLASS":
+                    file_type = SCHOOL.settings.EXPORT_class_attendance_settings.export_file_type
+                    
+                    attendance_export_data = ((f"{Path(path).as_posix()}/{t.name.full() if not SCHOOL.settings.EXPORT_class_attendance_settings.special_booleans[-1] else t_id}.{file_type.strip().lower()}", get_export_class_attendance_data(t.class_attendance)) for t_id in SCHOOL.settings.EXPORT_class_attendance_settings.selected_teachers if (t := SCHOOL.teachers[t_id]))
+                else:
+                    raise ValueError(f"Invalid export attendance: {self._a0}")
                 
-                match file_type:
-                    case "CSV":
-                        output = StringIO()
-                        writer = csv.writer(output)
-                        
-                        writer.writerow(export_attendance_header)
-                        for export_attendance_data in all_export_attendance_data:
-                            exp_data = []
+                def wrap(text: str, wrap_style: PropertySet):
+                    return Paragraph(str(text), wrap_style)
+                
+                for file_path, (export_attendance_header, all_export_attendance_data) in attendance_export_data:
+                    match file_type:
+                        case "CSV":
+                            output = StringIO()
+                            writer = csv.writer(output)
                             
-                            for cell_value in export_attendance_data:
-                                if not isinstance(cell_value, tuple):
-                                    exp_data.append(cell_value)
-                                else:
-                                    _, cell_table = cell_value
-                                    
-                                    exp_data.append(" | ".join([f"({", ".join(v)})" for v in zip(*cell_table)]))
+                            writer.writerow(export_attendance_header)
                             
-                            writer.writerow(exp_data)
-                        
-                        with open(path, "w", newline="", encoding="utf-8") as file:
-                            file.write(output.getvalue().strip())
-                    case "DOCX":
-                        doc = Document()
-                        doc.add_heading("Attendance Data", level=1)
-                        
-                        table = doc.add_table(rows=1, cols=len(export_attendance_header))
-                        table.style = "Table Grid"
-                        
-                        for i, header in enumerate(export_attendance_header):
-                            table.rows[0].cells[i].text = str(header)
-                        
-                        for row_data in all_export_attendance_data:
-                            cells = table.add_row().cells
-                            
-                            for i, value in enumerate(row_data):
-                                if not isinstance(value, tuple):
-                                    if not isinstance(value, Path):
-                                        cells[i].text = str(value)
+                            for export_attendance_data in all_export_attendance_data:
+                                exp_data = []
+                                
+                                for cell_value in export_attendance_data:
+                                    if not isinstance(cell_value, tuple):
+                                        exp_data.append(cell_value)
                                     else:
-                                        cells[i].paragraphs[0].add_run().add_picture(str(value), width=Inches(1.2), height=Inches(1.2))
-                                else:
-                                    headers, inner_values = value
-                                    
-                                    inner_table = cells[i].add_table(rows=1, cols=len(headers))
-                                    
-                                    for j, header in enumerate(headers):
-                                        inner_table.rows[0].cells[j].text = header
-                                    
-                                    for sub_value in zip(*inner_values):
-                                        inner_cels = inner_table.add_row().cells
+                                        _, cell_table = cell_value
                                         
-                                        for j, sub_value_row_data in enumerate(sub_value):
-                                            inner_cels[j].text = sub_value_row_data
-                        
-                        doc.save(path)
-                    case "PDF":
-                        wrap_style = getSampleStyleSheet()["Normal"]
-                        wrap_style.fontSize = 9
-                        wrap_style.leading = 11
-                        
-                        def wrap(text: str):
-                            return Paragraph(str(text), wrap_style)
-                        
-                        processed_export_attendance_data = [export_attendance_header]
-                        
-                        for export_attendance_data in all_export_attendance_data:
-                            processed_export_attendance_data.append([])
+                                        exp_data.append(" | ".join([f"({", ".join(v)})" for v in zip(*cell_table)]))
+                                
+                                writer.writerow(exp_data)
                             
-                            for sub_export_attendance_data in export_attendance_data:
-                                if not isinstance(sub_export_attendance_data, tuple):
-                                    processed_export_attendance_data[-1].append(
-                                        wrap(sub_export_attendance_data)
-                                        if not isinstance(sub_export_attendance_data, Path) else
-                                        Image(str(sub_export_attendance_data), width=80, height=80)
-                                    )
-                                else:
-                                    sub_header, sub_sub_export_attendance_data = sub_export_attendance_data
-                                    
-                                    inner_sub_values = [[wrap(v) for v in value] for value in zip(*sub_sub_export_attendance_data)]
-                                    
-                                    inner_table = Table([[wrap(v) for v in sub_header]] + inner_sub_values)
-                                    inner_table.setStyle(TableStyle([
-                                        ("BACKGROUND", (0, 0), (-1, 0), colors.darkgrey),
-                                        ("TEXTCOLOR", (0, 0), (-1, -1), 0.5, colors.white),
-                                        ("FONTSIZE", (0, 0), (-1, -1), 8),
-                                        ("GRID", (0, 0), (-1, -1), 1, colors.black)
-                                    ]))
-                                    
-                                    processed_export_attendance_data[-1].append(inner_table)
-                        
-                        temp_table = Table(processed_export_attendance_data)
-                        table_width, table_height = temp_table.wrap(0, 0)
-                        
-                        margin = 40
-                        page_width, page_height = table_width + margin * 2, table_height + margin * 2
-                        
-                        pdf = SimpleDocTemplate(
-                            path,
-                            pagesize=(page_width, page_height),
-                            leftMargin=margin,
-                            rightMargin=margin,
-                            topMargin=margin,
-                            bottomMargin=margin,
-                        )
-                        table = Table(processed_export_attendance_data)
-                        
-                        table.setStyle(TableStyle([
-                            ("BACKGROUND", (0, 0), (-1, 0), colors.black),
-                            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                            ("GRID", (0, 0), (-1, -1), 1, colors.black),
-                            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                            ("FONTSIZE", (0, 0), (-1, -1), 9)
-                        ]))
-                        
-                        pdf.build([table])
+                            with open(file_path, "w", newline="", encoding="utf-8") as file:
+                                file.write(output.getvalue().strip())
+                        case "DOCX":
+                            doc = Document()
+                            doc.add_heading("Attendance Data", level=1)
+                            
+                            table = doc.add_table(rows=1, cols=len(export_attendance_header))
+                            table.style = "Table Grid"
+                            
+                            for i, header in enumerate(export_attendance_header):
+                                table.rows[0].cells[i].text = str(header)
+                            
+                            for row_data in all_export_attendance_data:
+                                cells = table.add_row().cells
+                                
+                                for i, value in enumerate(row_data):
+                                    if not isinstance(value, tuple):
+                                        if not isinstance(value, Path):
+                                            cells[i].text = str(value)
+                                        else:
+                                            cells[i].paragraphs[0].add_run().add_picture(str(value), width=Inches(1.2), height=Inches(1.2))
+                                    else:
+                                        headers, inner_values = value
+                                        
+                                        inner_table = cells[i].add_table(rows=1, cols=len(headers))
+                                        
+                                        for j, header in enumerate(headers):
+                                            inner_table.rows[0].cells[j].text = header
+                                        
+                                        for sub_value in zip(*inner_values):
+                                            inner_cels = inner_table.add_row().cells
+                                            
+                                            for j, sub_value_row_data in enumerate(sub_value):
+                                                inner_cels[j].text = sub_value_row_data
+                            
+                            doc.save(file_path)
+                        case "PDF":
+                            wrap_style = getSampleStyleSheet()["Normal"]
+                            wrap_style.fontSize = 9
+                            wrap_style.leading = 11
+                            
+                            processed_export_attendance_data = [export_attendance_header]
+                            
+                            for export_attendance_data in all_export_attendance_data:
+                                processed_export_attendance_data.append([])
+                                
+                                for sub_export_attendance_data in export_attendance_data:
+                                    if not isinstance(sub_export_attendance_data, tuple):
+                                        processed_export_attendance_data[-1].append(
+                                            wrap(sub_export_attendance_data, wrap_style)
+                                            if not isinstance(sub_export_attendance_data, Path) else
+                                            Image(str(sub_export_attendance_data), width=80, height=80)
+                                        )
+                                    else:
+                                        sub_header, sub_sub_export_attendance_data = sub_export_attendance_data
+                                        
+                                        inner_sub_values = [[wrap(v, wrap_style) for v in value] for value in zip(*sub_sub_export_attendance_data)]
+                                        
+                                        inner_table = Table([[wrap(v, wrap_style) for v in sub_header]] + inner_sub_values)
+                                        inner_table.setStyle(TableStyle([
+                                            ("BACKGROUND", (0, 0), (-1, 0), colors.darkgrey),
+                                            ("TEXTCOLOR", (0, 0), (-1, -1), 0.5, colors.white),
+                                            ("FONTSIZE", (0, 0), (-1, -1), 8),
+                                            ("GRID", (0, 0), (-1, -1), 1, colors.black)
+                                        ]))
+                                        
+                                        processed_export_attendance_data[-1].append(inner_table)
+                            
+                            temp_table = Table(processed_export_attendance_data)
+                            table_width, table_height = temp_table.wrap(0, 0)
+                            
+                            margin = 40
+                            page_width, page_height = table_width + margin * 2, table_height + margin * 2
+                            
+                            pdf = SimpleDocTemplate(
+                                file_path,
+                                pagesize=(page_width, page_height),
+                                leftMargin=margin,
+                                rightMargin=margin,
+                                topMargin=margin,
+                                bottomMargin=margin,
+                            )
+                            table = Table(processed_export_attendance_data)
+                            
+                            table.setStyle(TableStyle([
+                                ("BACKGROUND", (0, 0), (-1, 0), colors.black),
+                                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                                ("GRID", (0, 0), (-1, -1), 1, colors.black),
+                                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                ("FONTSIZE", (0, 0), (-1, -1), 9)
+                            ]))
+                            
+                            pdf.build([table])
         
         QMessageBox.information(self, "Export", "Export Successful")
     
@@ -1326,7 +1522,7 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
                 cls_level = SCHOOL.class_levels[lvl_id]
                 lvl_widget: WidgetDropdown = self.sch_subject_selection_widget.indexWidget(lvl_index)
                 
-                lvl_widget.title_widget.setText(cls_level.name.full())
+                lvl_widget.title_widget.setText(f"<b style='font-size: 20px;'>{cls_level.name.full()}</b>")
                 
                 cls_ids_copy = cls_cbs.copy()
                 for cls_index, cls_id in enumerate(reversed(cls_ids_copy)):
@@ -1337,7 +1533,7 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
                         
                         cls_cbs.pop(cls_id)
                     else:
-                        lvl_widget.widget.indexWidget(index).indexWidget(0).setText(f"<b>{cls_level.classes[cls_id].name}</b>")
+                        lvl_widget.widget.indexWidget(index).indexWidget(0).setText(f"<span style='font-size: 15px;'>{cls_level.classes[cls_id].name}</span>")
             else:
                 self.select_cb_dict.pop(lvl_id)
                 self.sch_subject_selection_widget.popWidget(lvl_index)
@@ -1350,6 +1546,20 @@ class ExportsEditorDialogWidget(BaseDialogWidget):
                         lvl_widget.widget.insertWidget(cls_index, self.get_cls_widget(cls, cls_index))
             else:
                 self.sch_subject_selection_widget.insertWidget(cls_level_index, self.get_level_widget(cls_level, cls_level_index))
+        
+        for t_index, t_id in enumerate(self.cls_att_select_cb_dict.copy()):
+            if t_id not in SCHOOL.teachers:
+                self.cls_att_select_cb_dict.pop(t_id)
+                self.teacher_selection_widget.popWidget(t_index)
+            else:
+                self.teacher_selection_widget.indexWidget(t_index).getChildren(QLabel)[0].setText(f"<span style='font-size: 15px;'>{"<br>".join(wrapify_text(SCHOOL.teachers[t_id].name.full(), 15))}</span>")
+        
+        for t_index, (t_id, teacher) in enumerate(SCHOOL.teachers.items()):
+            if t_id not in self.cls_att_select_cb_dict:
+                w = self._get_teacher_widget(teacher)
+                w.getChildren(QLabel)[0].setText(f"<span style='font-size: 15px;'>{"<br>".join(wrapify_text(teacher.name.full(), 15))}</span>")
+                
+                self.teacher_selection_widget.insertWidget(t_index, w)
         
         return super().exec()
     
@@ -2026,34 +2236,74 @@ def get_export_attendance_data(attendance_entries: list[AttendanceEntry]):
             
             data.insert(-1, duties)
         
-        if class_attendance_information:
-            if isinstance(entry.staff, Teacher):
-                class_attendance = ["Class", "Periods", "Scan Times"], [[], [], []]
-                
-                cls_category, periods_category, scan_times_category = class_attendance[1]
-                
-                for att, cls, period_index, period_amt in entry.staff.class_attendance:
-                    periods_text = ", ".join([f"{positionify(period_index + i + 1)} period" for i in range(period_amt)])
-                    periods_text = list(periods_text)
-                    periods_text[periods_text.rfind(", ")] = " and "
-                    periods_text = "".join(periods_text)
-                    
-                    scan_times_text = ", ".join([str(t) for t in [att.time] + (att.extras if att.extras is not None else [])])
-                    scan_times_text = list(scan_times_text)
-                    scan_times_text[scan_times_text.rfind(", ")] = " and "
-                    scan_times_text = "".join(scan_times_text)
-                    
-                    cls_category.append(f"{cls.level.name.full()} {cls.name}")
-                    periods_category.append(periods_text)
-                    scan_times_category.append(scan_times_text)
-            else:
-                class_attendance = "Nil"
-            
-            data.append(class_attendance)
-        
         export_entries.append(data)
     
     return headers, export_entries
+
+def get_export_class_attendance_data(attendance_entries: list[tuple[AttendanceEntry, Class, int, int]]):
+    att_settings = SCHOOL.settings.EXPORT_class_attendance_settings
+    
+    start_window = att_settings.start_limit_period
+    end_window = att_settings.end_limit_period
+    
+    include_in_between_times, include_punctuality_score, _ = att_settings.special_booleans
+    
+    class_attendance_data = []
+    class_attendance = ["Class", "Periods", "Check-In Time", "Check-Out Time"], class_attendance_data
+    
+    if include_in_between_times:
+        class_attendance[0].append("In-Between Times")
+    
+    if include_punctuality_score:
+        class_attendance[0].append("Check-In Punctuality Score")
+        class_attendance[0].append("Check-Out Punctuality Score")
+    
+    for att, cls, period_index, period_amt in attendance_entries:
+        class_attendance_data.append([])
+        
+        cin_interval_max = SCHOOL.attendance.teacher_class_attendance_time_settings.check_in_border_interval_minutes
+        cout_interval_max = SCHOOL.attendance.teacher_class_attendance_time_settings.check_out_border_interval_minutes
+        
+        time_setting = SCHOOL.settings.TIMETABLE_time_settings[cls.level.id].get(att.period.day, SCHOOL.settings.TIMETABLE_time_settings[cls.level.id]["Everyday"])
+        time_stamps = time_setting.get_time_stamps(len(cls.timetable.table[att.period.day]), next(i + 1 for i, s in enumerate(cls.timetable.table[att.period.day]) if s.id == BreakPeriod.id))
+        
+        if start_window and end_window:
+            valid = start_window.in_seconds() <= att.period.in_seconds() <= end_window.in_seconds()
+        elif start_window:
+            valid = att.period.in_seconds() >= start_window.in_seconds()
+        elif end_window:
+            valid = att.period.in_seconds() <= end_window.in_seconds()
+        else:
+            valid = True
+        
+        if not valid:
+            continue
+        
+        periods_text = ", ".join([f"{positionify(period_index + i + 1)} period" for i in range(period_amt)])
+        if (r_index := periods_text.rfind(", ")) != -1:
+            periods_text = list(periods_text)
+            periods_text[r_index] = " and"
+            periods_text = "".join(periods_text)
+        
+        class_attendance_data[-1].append(f"{cls.level.name.full()} {cls.name}")
+        class_attendance_data[-1].append(periods_text)
+        class_attendance_data[-1].append(str(att.period.time))
+        class_attendance_data[-1].append(str(att.extras[-1]) if att.extras else "Nil")
+        
+        if include_in_between_times:
+            in_btw_times = ", ".join([str(t) for t in att.extras[:-1]]) if att.extras and att.extras[:-1] else "Nil"
+            if (r_index := in_btw_times.rfind(", ")) != -1:
+                in_btw_times = list(in_btw_times)
+                in_btw_times[r_index] = " and "
+                in_btw_times = "".join(in_btw_times)
+            
+            class_attendance_data[-1].append(in_btw_times)
+        
+        if include_punctuality_score:
+            class_attendance_data[-1].append(str((att.period.time.in_minutes() - time_stamps[period_index].in_minutes()) / cin_interval_max + 1))
+            class_attendance_data[-1].append(str((att.extras[-1].in_minutes() - time_stamps[period_index + period_amt].in_minutes()) / cout_interval_max + 1) if att.extras else "Nil")
+    
+    return class_attendance
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
