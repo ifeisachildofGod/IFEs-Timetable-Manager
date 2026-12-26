@@ -855,6 +855,60 @@ class PeriodDurationEditor(BaseWidget):
         if not self.__init:
             self._parent.window().saved_state_changed.emit(True)
 
+class TimetableSubjectGenerationWeightsEditor(KeyedListScrollWidget[ID, WidgetDropdown[BaseWidget]]):
+    class TimetableSubjectPositionProclivityEditor(BaseWidget):
+        def __init__(self, cls: Class, subject: Subject):
+            super().__init__()
+            
+            self.cls = cls
+            self.subject = subject
+            
+            self.setStyleProperty("background-color", "red")
+            self.setFixedHeight(250)
+    
+    class TimetableSubjectClumpEditor(BaseWidget):
+        def __init__(self, cls: Class, subject: Subject):
+            super().__init__()
+            
+            self.cls = cls
+            self.subject = subject
+            
+            self.setStyleProperty("background-color", "blue")
+            self.setFixedHeight(250)
+    
+    
+    def __init__(self, cls: Class):
+        super().__init__()
+        
+        self.cls = cls
+        
+        self.setFixedSize(500, 350)
+        self.addStretch()
+    
+    def addSubject(self, subject: Subject):
+        widget = BaseWidget()
+        
+        widget.addWidget(QLabel("<b>Period Proclivity</b>"))
+        widget.addWidget(self.TimetableSubjectPositionProclivityEditor(self.cls, subject))
+        widget.addWidget(SeperatorWidget(Qt.Orientation.Horizontal, 20, None, 2))
+        widget.addWidget(QLabel("<b>Clump weights</b>"))
+        widget.addWidget(self.TimetableSubjectClumpEditor(self.cls, subject))
+        
+        self.insertWidget(subject.id, len(self.getChildren(WidgetDropdown)), WidgetDropdown(None, widget))
+        self.update_subject_name(subject.id)
+    
+    def removeSubject(self, subject_id: ID):
+        self.popWidget(subject_id)
+        
+        if self.cls.timetable.gen_data.subject_positioning_weights.get(self.cls.id, {}).get(subject_id):
+            self.cls.timetable.gen_data.subject_positioning_weights[self.cls.id].pop(subject_id)
+        
+        if self.cls.timetable.gen_data.subject_clumping_weights.get(self.cls.id, {}).get(subject_id):
+            self.cls.timetable.gen_data.subject_clumping_weights[self.cls.id].pop(subject_id)
+    
+    def update_subject_name(self, subject_id: ID):
+        self.get(subject_id).title_widget.setText(SCHOOL.subjects[subject_id].cls_name())
+
 
 class TimetableSettings(BaseWidget):
     def __init__(self, editor: 'SchoolTimetableEditor', sync: SyncManager):
@@ -1058,6 +1112,8 @@ class ClassTimetable(QTableWidget):
         
         self.remainder_labels: list[ExtraSubjectDraggableLabel] = []
         
+        self.generation_settings = TimetableSubjectGenerationWeightsEditor(cls)
+        
         self.setColumnCount(len(self.cls.level.weekdays))
         self.setHorizontalHeaderLabels(self.cls.level.weekdays)
         
@@ -1094,6 +1150,9 @@ class ClassTimetable(QTableWidget):
         self._drop_target_cell = None 
         
         self.visual_add_to_timetable_signal.connect(self.visual_add_to_timetable)
+        
+        for subject in self.cls.subjects.values():
+            self.generation_settings.addSubject(subject)
         
         self.__init = False
     
@@ -1791,6 +1850,9 @@ class ClassTimetable(QTableWidget):
         if diff > 0:
             for _ in range(diff):
                 self.addRemainder(subject)
+            
+            if self.generation_settings.get(subject.id) is None:
+                self.generation_settings.addSubject(subject)
         elif diff < 0:
             diff = -diff
             
@@ -1818,6 +1880,9 @@ class ClassTimetable(QTableWidget):
                     
                     if not ttbl_rem_amt:
                         break
+            
+            if not ttbl_rem_amt and self.generation_settings.get(subject.id) is not None:
+                self.generation_settings.removeSubject(subject.id)
     
     def update_subject_name(self, subject: Subject | CombinedSubject):
         for col, periods in enumerate(self.cls.timetable.table.values()):
@@ -2105,6 +2170,7 @@ class SchoolTimetableEditor(BaseWidget):
 
     def make_class_level_settings(self, cls_level: ClassLevel):
         widget = BaseScrollWidget()
+        widget.setContentsMargins(10, 10, 10, 10)
         widget.setProperty("class", "Borderless")
         widget.setFixedSize(550, 450)
 
@@ -2513,7 +2579,7 @@ class SchoolTimetableEditor(BaseWidget):
         )
 
         widget.addWidget(
-            SeperatorWidget(Qt.Orientation.Horizontal, 10, None, 1)
+            SeperatorWidget(Qt.Orientation.Horizontal, 20, None, 2)
         )
 
         widget.addWidget(generate_button)
@@ -2521,20 +2587,20 @@ class SchoolTimetableEditor(BaseWidget):
         widget.addWidget(clear_button)
 
         widget.addWidget(
-            SeperatorWidget(Qt.Orientation.Horizontal, 10, None, 1)
+            SeperatorWidget(Qt.Orientation.Horizontal, 20, None, 2)
         )
 
         widget.addWidget(randomize_button)
 
         widget.addWidget(
-            SeperatorWidget(Qt.Orientation.Horizontal, 10, None, 1)
+            SeperatorWidget(Qt.Orientation.Horizontal, 20, None, 2)
         )
 
         widget.addWidget(QLabel("<b>Combined Subjects</b>"))
         widget.addWidget(self.combination_widgets[level_id])
 
         widget.addWidget(
-            SeperatorWidget(Qt.Orientation.Horizontal, 10, None, 1)
+            SeperatorWidget(Qt.Orientation.Horizontal, 20, None, 2)
         )
 
         widget.addWidget(QLabel("<b>Period Timing</b>"))
@@ -2731,6 +2797,7 @@ class SchoolTimetableEditor(BaseWidget):
         # --------------------------------------------------------------
 
         settings_menu = BaseWidget()
+        settings_menu.setContentsMargins(10, 10, 10, 10)
         settings_menu.setWindowFlags(Qt.WindowType.Popup)
 
         toogle_button = IconToolBarOption(
@@ -2790,6 +2857,9 @@ class SchoolTimetableEditor(BaseWidget):
         settings_menu.addWidget(clear_button)
         settings_menu.addSpacing(20)
         settings_menu.addWidget(randomize_button)
+        settings_menu.addWidget(SeperatorWidget(Qt.Orientation.Horizontal, 20, None, 2))
+        settings_menu.addWidget(QLabel("<b>Weight Settings</b>"))
+        settings_menu.addWidget(timetable.generation_settings)
 
         class_widget.addWidget(timetable)
         class_widget.addWidget(sidebar_widget)

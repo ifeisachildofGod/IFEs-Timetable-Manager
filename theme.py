@@ -179,6 +179,13 @@ STYLESHEET = '''
         background-color: {disabled};
     }}
     
+    
+    QWidget.Separator {{
+        border-radius: 0.5px;
+        background-color: {bg6_border2};
+    }}
+    
+    
     QWidget.Bordered {{
         border: 1px solid {bg6_border2};
     }}

@@ -553,7 +553,7 @@ class SeperatorWidget(BaseWidget):
         if height:
             widget.setFixedHeight(height)
         
-        widget.setStyleSheet(f"background-color: {THEME_MANAGER.process_stylesheet("{interpolate-black-0.98__maximum}")};")
+        widget.setProperty("class", "Separator")
         
         self.addWidget(widget)
 
